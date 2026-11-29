@@ -48,7 +48,25 @@ class EvalItem:
 
 
 def load_items(path: str | Path) -> list[EvalItem]:
-    return [EvalItem(**json.loads(line)) for line in Path(path).read_text().splitlines() if line.strip()]
+    items = []
+    for n, line in enumerate(Path(path).read_text().splitlines(), start=1):
+        if line.strip():
+            items.append(_item(json.loads(line), f"{path}:{n}"))
+    return items
+
+
+def _item(raw: object, where: str) -> EvalItem:
+    """One labelled question. gold, expect and groups must be lists of strings: a plain string still
+    iterates and still answers `in`, so "gold": "handbook.pdf#p12" counted a hit on handbook.pdf#p1
+    (a substring), "expect": "18" passed any answer with a 1 and an 8 in it, and "groups": "hr"
+    asked as the groups h and r."""
+    if not isinstance(raw, dict):
+        raise ValueError(f"{where}: a question must be a JSON object, got {raw!r}")
+    for key in ("gold", "expect", "groups"):
+        value = raw.get(key)
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            raise ValueError(f"{where}: {key} must be a list of strings, got {value!r}")
+    return EvalItem(**raw)
 
 
 def first_gold_rank(hits: Sequence[Hit], gold: Sequence[str]) -> int | None:

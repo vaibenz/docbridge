@@ -1,3 +1,4 @@
+import json
 import os
 
 import numpy as np
@@ -85,6 +86,26 @@ def test_groundedness_scoring():
     assert groundedness("Passwords must be 14 characters long. [1] They expire every week. [1]", hits) == 0.5
     assert groundedness("Passwords must be at least 14 characters long.", hits) == 0.0
     assert sentence_supported("14 characters minimum", ["Passwords must be at least 14 characters long."])
+
+
+@pytest.mark.parametrize("key, value", [("gold", "employee_handbook.pdf#p12"), ("expect", "18"),
+                                        ("groups", "hr"), ("gold", [2])])
+def test_load_items_refuses_fields_that_are_not_lists_of_strings(tmp_path, key, value):
+    item = {"id": "q", "question": "How much leave?", "groups": ["all"], "gold": ["a.pdf#p1"], "expect": ["18"]}
+    item[key] = value
+    path = tmp_path / "questions.jsonl"
+    path.write_text(json.dumps({"id": "ok", "question": "?", "groups": ["all"], "gold": [], "expect": []})
+                    + "\n\n" + json.dumps(item) + "\n")
+    with pytest.raises(ValueError, match=rf"questions.jsonl:3: {key} must be a list of strings"):
+        load_items(path)
+
+
+def test_load_items_reads_well_formed_questions(tmp_path):
+    path = tmp_path / "questions.jsonl"
+    path.write_text(json.dumps({"id": "q", "question": "?", "groups": ["hr"], "gold": [], "expect": [],
+                                "restricted": True}) + "\n")
+    [item] = load_items(path)
+    assert item.groups == ["hr"] and item.restricted and not item.answerable
 
 
 def test_eval_harness_thresholds(pipeline):
