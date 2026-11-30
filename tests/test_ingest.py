@@ -158,6 +158,17 @@ def test_manifest_groups_written_as_one_string(tmp_path):
         parse_folder(tmp_path)
 
 
+def test_a_blank_or_padded_group_name_is_refused(tmp_path):
+    # Groups match exactly, so "hr " in the manifest used to hide the file from HR without a word.
+    import pytest
+
+    (tmp_path / "a.md").write_text("Leave is 18 days a year.", encoding="utf-8")
+    for bad in (["hr "], [" hr"], [""], ["all", "  "], "hr\n"):
+        (tmp_path / "manifest.json").write_text(json.dumps({"a.md": {"groups": bad}}))
+        with pytest.raises(ValueError, match="a.md"):
+            parse_folder(tmp_path)
+
+
 def test_a_malformed_manifest_entry_is_refused_by_name(tmp_path):
     import pytest
 

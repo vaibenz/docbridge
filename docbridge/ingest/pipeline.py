@@ -49,10 +49,15 @@ def _groups(name: str, value: object) -> tuple[str, ...]:
     """A list of group names, or one name as a plain string. tuple("hr") would be ("h", "r"),
     so a string is one group; anything else is a mistake in the manifest and stops ingestion."""
     if isinstance(value, str):
-        return (value,)
-    if isinstance(value, (list, tuple)) and all(isinstance(g, str) for g in value):
-        return tuple(value)
-    raise ValueError(f"manifest.json: groups for {name} must be a list of group names, got {value!r}")
+        value = [value]
+    if not (isinstance(value, (list, tuple)) and all(isinstance(g, str) for g in value)):
+        raise ValueError(f"manifest.json: groups for {name} must be a list of group names, got {value!r}")
+    # Groups are matched exactly, so "hr " or "" names a group nobody is in: a typo like that used to
+    # lock the document away from the people it was shared with, with nothing to say why.
+    for g in value:
+        if not g.strip() or g != g.strip():
+            raise ValueError(f"manifest.json: groups for {name} has a blank or padded group name {g!r}")
+    return tuple(value)
 
 
 def parse_folder(folder: Path) -> list[Chunk]:
