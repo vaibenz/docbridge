@@ -192,6 +192,20 @@ class RateLimiter:
         self.per_second, self.burst, self.clock = rate / 60.0, burst, clock
         self._buckets: dict[str, tuple[float, float]] = {}
         self._lock = threading.Lock()
+        # A bucket that has refilled to `burst` is the same as no bucket, so it can be forgotten. Without
+        # that the table kept one entry for every subject that ever asked, and grew for as long as the
+        # server ran. A sweep runs when the table doubles past its size after the last one, so its cost
+        # is spread over the requests that grew it.
+        self._sweep_at = self.SWEEP_MIN
+
+    SWEEP_MIN = 1024
+
+    def _sweep(self, now: float) -> None:
+        full = [k for k, (tokens, last) in self._buckets.items()
+                if tokens + (now - last) * self.per_second >= self.burst]
+        for k in full:
+            del self._buckets[k]
+        self._sweep_at = max(self.SWEEP_MIN, 2 * len(self._buckets))
 
     def allow(self, key: str) -> bool:
         now = self.clock()
@@ -202,6 +216,8 @@ class RateLimiter:
                 self._buckets[key] = (tokens, now)
                 return False
             self._buckets[key] = (tokens - 1, now)
+            if len(self._buckets) >= self._sweep_at:
+                self._sweep(now)
             return True
 
     def retry_after(self, key: str) -> int:

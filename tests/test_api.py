@@ -141,6 +141,20 @@ def test_rate_limiter_retry_after_is_the_real_wait():
     assert rl.retry_after("a") == 0 and rl.allow("a")
 
 
+def test_rate_limiter_forgets_buckets_that_have_refilled():
+    # One entry per subject used to stay for good, so a long running server's table grew with every
+    # caller it ever saw. A bucket back at full burst is forgotten; one still draining is kept.
+    now = [0.0]
+    rl = RateLimiter(rate=60, burst=2, clock=lambda: now[0])
+    assert rl.allow("busy") and rl.allow("busy") and not rl.allow("busy")
+    for i in range(RateLimiter.SWEEP_MIN - 2):
+        assert rl.allow(f"once-{i}")
+    now[0] += 1.5  # every one-off bucket is full again; "busy" has 1.5 of its 2 tokens
+    assert rl.allow("trigger")  # reaches SWEEP_MIN entries and sweeps
+    assert len(rl._buckets) < 10
+    assert rl.allow("busy") and not rl.allow("busy")  # its limit carried over the sweep
+
+
 @pytest.mark.parametrize("rate,burst", [(0, 10), (-30, 10), (float("nan"), 10), (float("inf"), 10), (30, 0)])
 def test_rate_limiter_refuses_a_rate_or_burst_that_cannot_work(rate, burst):
     # DOCBRIDGE_RATE_PER_MIN=0 used to start fine, then every 429 divided by zero in retry_after and
