@@ -77,7 +77,9 @@ def injection_score(text: str) -> Screening:
 _MD_IMAGE = re.compile(r"!\[(?:[^\[\]]|\[[^\[\]]*\])*\]\([^)]*\)")
 # Reference and shortcut images, "![x][r]", "![x][]" and "![r]", which load the URL of a "[r]: ..." line.
 _MD_REF_IMAGE = re.compile(r"!\[([^\]\n]*)\](?:\[([^\]\n]*)\])?")
-_MD_LINK = re.compile(r"\[([^\]]*)\]\(([^)\s]+)[^)]*\)")
+# CommonMark lets spaces and a line break come before the destination ("[x]( //evil.example/)"), and the
+# result is still a link, so the destination is read after any whitespace too.
+_MD_LINK = re.compile(r"\[([^\]]*)\]\(\s*([^)\s]+)[^)]*\)")
 # Every tag, opening or closing, whatever its name: a list of dangerous ones always misses some
 # (<video poster>, <svg><image href>, <form action>, <base href>, <meta refresh>, <td background>), and a
 # scheme relative URL in one ("//evil.example/x") is not caught by the bare URL pass. As in a browser, a
