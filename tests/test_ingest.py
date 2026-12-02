@@ -132,6 +132,20 @@ def test_markdown_saved_with_a_byte_order_mark(tmp_path):
                                                       ("s2", "Travel. Book economy.")]
 
 
+def test_a_heading_that_ends_a_sentence_gets_no_extra_full_stop(tmp_path):
+    # Short PDF lines and Markdown headings become sentences by gaining a full stop, but a question or
+    # an exclamation already is one: "How do I claim?." reached the model and the offline answers.
+    from docbridge.ingest.pdf import _join_lines
+
+    assert _join_lines("Expense claims\nHow do I claim?\nAct now!\nSubmit receipts within 30 days.") == (
+        "Expense claims. How do I claim? Act now! Submit receipts within 30 days.")
+    (tmp_path / "faq.md").write_text("## How do I claim? ##\n\nSubmit receipts.\n\n# Leave\n\nAsk HR.\n",
+                                     encoding="utf-8")
+    claim, leave = load_text(tmp_path / "faq.md", ("all",), "FAQ")
+    assert claim.text == "How do I claim? Submit receipts."
+    assert leave.text == "Leave. Ask HR."
+
+
 def test_closing_hashes_are_not_part_of_a_heading(tmp_path):
     # "## Leave ##" is the heading "Leave"; "C#" keeps its # because no space comes before it.
     (tmp_path / "notes.md").write_text("## Leave ##\n\nStaff get 20 days.\n\n# C# #\n\nUse .NET 8.\n")

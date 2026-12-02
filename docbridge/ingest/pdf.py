@@ -33,7 +33,9 @@ def _join_lines(page: str) -> str:
         line = line.strip()
         if not line:
             continue
-        is_heading = len(line.split()) <= 6 and not line.endswith((".", ",", ";", ":"))
+        # A short line that already ends a sentence ("How do I claim?") is kept as it is: a full stop
+        # after it gave the model, and the offline answer that quotes it, "How do I claim?.".
+        is_heading = len(line.split()) <= 6 and not line.endswith((".", ",", ";", ":", "?", "!"))
         out.append(line + "." if is_heading else line)
     text = " ".join(out)
     return re.sub(r"\s+", " ", text)

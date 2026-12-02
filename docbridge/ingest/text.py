@@ -23,7 +23,8 @@ _CLOSING = re.compile(r"(^|\s+)#+\s*$")
 
 def _heading_sentence(text: str) -> str:
     text = _CLOSING.sub("", text.strip()).strip().rstrip(".")
-    return text + "." if text else ""
+    # "## How do I claim?" already ends a sentence, so it is not given a full stop as well.
+    return text + "." if text and not text.endswith(("?", "!")) else text
 
 
 def split_sections(text: str) -> list[str]:
