@@ -39,7 +39,14 @@ def load_csv(path: Path, groups: tuple[str, ...], title: str = "") -> list[Chunk
     # utf-8-sig drops the byte order mark Excel writes at the start of a "CSV UTF-8" file, which
     # plain utf-8 would keep as part of the first header ("\ufeffsite: Tuas" in every row).
     with path.open(newline="", encoding="utf-8-sig") as f:
-        return rows_to_chunks(csv.DictReader(f), path.name, title or path.stem, groups)
+        reader = csv.DictReader(f)
+        # DictReader keeps only the last of two columns with the same header, so "cost,cost" quietly lost
+        # the first cost in every row; " cost" and "cost" both kept, but read as the same "cost: " to the model.
+        names = [n.strip() for n in reader.fieldnames or [] if n and n.strip()]
+        repeated = sorted({n for n in names if names.count(n) > 1})
+        if repeated:
+            raise ValueError(f"{path.name}: column {', '.join(map(repr, repeated))} appears more than once in the header")
+        return rows_to_chunks(reader, path.name, title or path.stem, groups)
 
 
 def load_bigquery(query: str, source: str, title: str, groups: tuple[str, ...]) -> list[Chunk]:

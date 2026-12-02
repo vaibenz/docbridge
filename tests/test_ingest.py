@@ -106,6 +106,21 @@ def test_csv_saved_with_a_byte_order_mark(tmp_path):
     assert row.text == "Sites. site: Tuas; region: Singapore."
 
 
+def test_csv_with_a_repeated_column_name_is_refused(tmp_path):
+    # csv.DictReader keeps the last of two same named columns, so the first cost was dropped from every
+    # row with nothing to say so. Padding does not make two names different to the model either.
+    (tmp_path / "costs.csv").write_text("site,cost,cost\nTuas,10,12\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="'cost' appears more than once"):
+        load_csv(tmp_path / "costs.csv", ("all",), "Costs")
+    (tmp_path / "padded.csv").write_text("site,cost, cost \nTuas,10,12\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="'cost'"):
+        load_csv(tmp_path / "padded.csv", ("all",), "Costs")
+    # Blank headers (the trailing comma a spreadsheet export leaves) are not names, so are not repeats.
+    (tmp_path / "trailing.csv").write_text("site,cost,,\nTuas,10,,\n", encoding="utf-8")
+    (row,) = load_csv(tmp_path / "trailing.csv", ("all",), "Costs")
+    assert row.text == "Costs. site: Tuas; cost: 10."
+
+
 def test_markdown_saved_with_a_byte_order_mark(tmp_path):
     # Notepad and many Windows editors save "UTF-8" with a byte order mark. Read as plain utf-8 the
     # mark sits in front of the first "#", so the first heading is not a heading: it stays in the
