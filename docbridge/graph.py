@@ -29,6 +29,9 @@ from .store.base import VectorStore
 
 PUBLIC_GROUP = "all"
 
+# "[1]", and the grouped "[1, 3]" that models often write for a sentence drawn from two passages.
+_CITATION = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
+
 
 class RagState(TypedDict, total=False):
     question: str
@@ -96,7 +99,8 @@ def build_graph(retriever: Retriever, llm: LLM, k: int = 5, max_rewrites: int = 
             answer, removed = guard_answer(answer, allowed_domains)
             if removed:
                 steps.append(f"guard:removed {len(removed)}")
-        cited = sorted({int(n) for n in re.findall(r"\[(\d+)\]", answer) if 0 < int(n) <= len(relevant)})
+        cited = sorted({int(n) for group in _CITATION.findall(answer) for n in group.split(",")
+                        if 0 < int(n) <= len(relevant)})
         # Citations are page or row references, and a page is often split into several chunks: an answer
         # citing [1] and [2] from the same page listed that page twice. Each source is listed once.
         citations = list(dict.fromkeys(relevant[n - 1].chunk.ref for n in cited))

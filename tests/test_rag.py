@@ -75,6 +75,14 @@ def test_two_chunks_of_one_page_are_cited_once():
     assert r.citations == ["doc.pdf#p1", "doc.pdf#p2"]
 
 
+def test_a_grouped_citation_cites_every_passage_in_it():
+    # Models often cite a sentence drawn from two passages as "[1, 3]" rather than "[1][3]".
+    hits = [Hit(Chunk("doc.pdf", f"p{n}", 0, f"Page {n}."), 1.0) for n in (1, 2, 3)]
+    fixed = _Fixed(hits, "Both pages agree. [1, 3] Then this one. [2,9]")
+    r = RagPipeline(None, None, fixed, retriever=fixed, guard=False).ask("q")
+    assert r.citations == ["doc.pdf#p1", "doc.pdf#p2", "doc.pdf#p3"]
+
+
 def _hit(text):
     return Hit(Chunk("doc.pdf", "p1", 0, text), 1.0)
 
