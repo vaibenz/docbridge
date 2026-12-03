@@ -37,6 +37,7 @@ class RagState(TypedDict, total=False):
     question: str
     groups: list[str]
     query: str
+    tried: list[str]
     attempts: int
     hits: list[Hit]
     relevant: list[Hit]
@@ -85,10 +86,21 @@ def build_graph(retriever: Retriever, llm: LLM, k: int = 5, max_rewrites: int = 
             return "generate"
         return "rewrite" if state.get("attempts", 0) < max_rewrites else "fallback"
 
+    def _norm(query: str) -> str:
+        return " ".join(query.split()).casefold()
+
     def rewrite(state: RagState) -> RagState:
         attempts = state.get("attempts", 0)
+        tried = state.get("tried") or [_norm(state["query"])]
         query = llm.rewrite(state["question"], attempts)
-        return {"query": query, "attempts": attempts + 1, "steps": state["steps"] + ["rewrite"]}
+        return {"query": query, "attempts": attempts + 1, "tried": tried + [_norm(query)],
+                "steps": state["steps"] + ["rewrite"]}
+
+    def after_rewrite(state: RagState) -> str:
+        # Gemini rewrites at temperature 0, so a second rewrite of the same question is usually the
+        # first one again. Searching and grading a query that already found nothing finds nothing again
+        # and spends a grading request, so a repeated query goes straight to the fallback.
+        return "fallback" if state["tried"][-1] in state["tried"][:-1] else "retrieve"
 
     def generate(state: RagState) -> RagState:
         relevant = state["relevant"]
@@ -116,7 +128,7 @@ def build_graph(retriever: Retriever, llm: LLM, k: int = 5, max_rewrites: int = 
     g.add_edge(START, "retrieve")
     g.add_edge("retrieve", "grade")
     g.add_conditional_edges("grade", decide, {"generate": "generate", "rewrite": "rewrite", "fallback": "fallback"})
-    g.add_edge("rewrite", "retrieve")
+    g.add_conditional_edges("rewrite", after_rewrite, {"retrieve": "retrieve", "fallback": "fallback"})
     g.add_edge("generate", END)
     g.add_edge("fallback", END)
     return g.compile()

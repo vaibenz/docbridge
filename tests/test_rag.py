@@ -83,6 +83,45 @@ def test_a_grouped_citation_cites_every_passage_in_it():
     assert r.citations == ["doc.pdf#p1", "doc.pdf#p2", "doc.pdf#p3"]
 
 
+class _Counting(_Fixed):
+    """Grades nothing relevant, so the loop keeps rewriting, and counts the searches."""
+
+    def __init__(self, rewrites):
+        super().__init__([_hit("Unrelated text.")], "unused")
+        self.rewrites, self.searches = rewrites, []
+
+    def search(self, query, k, groups):
+        self.searches.append(query)
+        return super().search(query, k, groups)
+
+    def grade(self, question, text):
+        return False
+
+    def rewrite(self, question, attempt):
+        return self.rewrites[attempt]
+
+
+def test_a_rewrite_that_repeats_a_searched_query_declines_without_searching_again():
+    fake = _Counting(["leave policy", " Leave  POLICY"])
+    r = RagPipeline(None, None, fake, retriever=fake, guard=False).ask("q")
+    assert r.answer == IDK
+    assert fake.searches == ["q", "leave policy"]
+    assert [s.split(":")[0] for s in r.steps] == [
+        "retrieve", "grade", "rewrite", "retrieve", "grade", "rewrite", "fallback"]
+
+
+def test_a_rewrite_that_repeats_the_question_declines_at_once():
+    fake = _Counting(["Q"])
+    r = RagPipeline(None, None, fake, retriever=fake, guard=False, max_rewrites=1).ask("q")
+    assert r.answer == IDK and fake.searches == ["q"]
+
+
+def test_distinct_rewrites_each_get_searched():
+    fake = _Counting(["leave policy", "annual leave entitlement"])
+    RagPipeline(None, None, fake, retriever=fake, guard=False).ask("q")
+    assert fake.searches == ["q", "leave policy", "annual leave entitlement"]
+
+
 def _hit(text):
     return Hit(Chunk("doc.pdf", "p1", 0, text), 1.0)
 
