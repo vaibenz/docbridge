@@ -57,8 +57,9 @@ class AskRequest(BaseModel):
 
 
 class Service:
-    """Holds the pipeline and swaps in a new one after re-ingestion, so requests in
-    flight keep using the old index until the new one is ready."""
+    """Holds the pipeline. Re-ingestion updates the shared vector store in place, so a
+    question asked meanwhile sees each document either as it was or as it is now, then
+    swaps in a new pipeline, whose BM25 index is built from the updated store."""
 
     def __init__(self, corpus: Path, allowed_domains: list[str]):
         self.corpus, self.allowed_domains = corpus, allowed_domains

@@ -146,3 +146,47 @@ def test_gemini_grades_only_a_true_verdict_as_relevant():
     assert llm.grade("q", "a") is False
     llm._text = lambda prompt, json_mode=False: '{"relevant": true}'
     assert llm.grade("q", "a") is True
+
+
+def test_memory_store_search_is_safe_while_the_corpus_is_reingested():
+    # POST /admin/ingest updates the store in place on one thread while /ask searches it on others. The search
+    # iterated the chunk dict as it changed size ("dictionary changed size during iteration") and could find a
+    # chunk whose vector was not stored yet, or already gone, so questions failed with a 500 during re-ingestion.
+    import threading
+
+    from docbridge.models import Chunk
+    from docbridge.store import MemoryStore
+
+    store = MemoryStore()
+    rng = np.random.default_rng(0)
+    base = [Chunk("a.md", "p1", i, f"text {i}") for i in range(5000)]
+    store.upsert(base, rng.standard_normal((len(base), 8)).astype(np.float32))
+    churn = [Chunk("b.md", "p1", i, f"churn {i}") for i in range(2000)]
+    churn_vecs = rng.standard_normal((len(churn), 8)).astype(np.float32)
+    errors: list[BaseException] = []
+    done = threading.Event()
+
+    def reingest():
+        try:
+            for _ in range(30):
+                for i in range(0, len(churn), 50):
+                    store.upsert(churn[i:i + 50], churn_vecs[i:i + 50])
+                store.delete([c.chunk_id for c in churn])
+        except BaseException as e:  # pragma: no cover - reported below
+            errors.append(e)
+        finally:
+            done.set()
+
+    writer = threading.Thread(target=reingest)
+    writer.start()
+    query = np.ones(8, dtype=np.float32)
+    try:
+        while not done.is_set():
+            hits = store.search(query, 5, ["all"])
+            assert len(hits) == 5
+            store.count(), store.content_hashes(), store.all_chunks()
+    except BaseException as e:
+        errors.append(e)
+    finally:
+        writer.join()
+    assert not errors, errors[0]
