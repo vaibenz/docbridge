@@ -44,7 +44,10 @@ class MemoryStore:
             return []
         matrix = np.stack(vecs)
         scores = matrix @ np.asarray(vector, dtype=np.float32)
-        order = np.argsort(-scores)[:k]
+        # A stable sort: the default quicksort ordered equal scores arbitrarily, so the same paragraph stored
+        # in two documents (identical vectors) came back in either order, and a top 3 could hold the sixth
+        # chunk instead of the fourth. Ties now keep the order chunks were stored in.
+        order = np.argsort(-scores, kind="stable")[:k]
         return [Hit(chunks[i], float(scores[i])) for i in order]
 
     def content_hashes(self) -> dict[str, str]:

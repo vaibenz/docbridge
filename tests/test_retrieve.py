@@ -200,3 +200,18 @@ def test_bm25_top_k_breaks_ties_at_the_cut_by_chunk_order():
     assert full[:4] == ["f00.md", "f02.md", "f04.md", "f06.md"]
     for k in range(1, len(chunks) + 1):
         assert [h.chunk.source for h in index.search("leave", k, ["all"])] == full[:k]
+
+
+def test_memory_store_breaks_ties_by_storage_order():
+    from docbridge.store import MemoryStore
+
+    # Even chunks match the query exactly and tie; odd ones score lower. Ties keep the order they were stored in.
+    chunks = [Chunk(f"f{i:02d}.md", "p1", 0, f"text {i}") for i in range(7)]
+    vectors = np.array([[1.0, 0.0] if i % 2 == 0 else [0.6, 0.8] for i in range(7)], dtype=np.float32)
+    store = MemoryStore()
+    store.upsert(chunks, vectors)
+    query = np.array([1.0, 0.0], dtype=np.float32)
+    full = [h.chunk.source for h in store.search(query, len(chunks), ["all"])]
+    assert full == ["f00.md", "f02.md", "f04.md", "f06.md", "f01.md", "f03.md", "f05.md"]
+    for k in range(1, len(chunks) + 1):
+        assert [h.chunk.source for h in store.search(query, k, ["all"])] == full[:k]
