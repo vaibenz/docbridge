@@ -190,3 +190,13 @@ def test_memory_store_search_is_safe_while_the_corpus_is_reingested():
     finally:
         writer.join()
     assert not errors, errors[0]
+
+
+def test_bm25_top_k_breaks_ties_at_the_cut_by_chunk_order():
+    # Every even chunk scores the same, every odd one lower; a top k must be the first k of the full ranking.
+    chunks = [Chunk(f"f{i:02d}.md", "s1", 0, "leave" if i % 2 == 0 else "leave policy") for i in range(7)]
+    index = BM25Index.from_chunks(chunks)
+    full = [h.chunk.source for h in index.search("leave", len(chunks), ["all"])]
+    assert full[:4] == ["f00.md", "f02.md", "f04.md", "f06.md"]
+    for k in range(1, len(chunks) + 1):
+        assert [h.chunk.source for h in index.search("leave", k, ["all"])] == full[:k]

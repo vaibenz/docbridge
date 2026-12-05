@@ -129,7 +129,13 @@ class BM25Index:
         if candidates.size == 0:
             return []
         if candidates.size > k:
-            candidates = candidates[np.argpartition(-scores[candidates], k - 1)[:k]]
+            # argpartition picks any of the chunks tied with the k-th score, so a top 3 could hold the
+            # sixth chunk instead of the fourth and disagree with the first 3 of a top 10. Ties go to
+            # the earlier chunk (candidates are in chunk order), as the stable sort below orders them.
+            top = scores[candidates]
+            cut = -np.partition(-top, k - 1)[k - 1]
+            above = candidates[top > cut]
+            candidates = np.concatenate([above, candidates[top == cut][:k - above.size]])
         order = candidates[np.argsort(-scores[candidates], kind="stable")]
         return [Hit(self._chunks[self._ids[i]], float(scores[i]), {"bm25_score": float(scores[i])}) for i in order]
 
