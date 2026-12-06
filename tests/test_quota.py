@@ -62,6 +62,24 @@ def test_backoff_honours_retry_delay_then_succeeds():
     assert slept == [8.5, 8.5]
 
 
+@pytest.mark.parametrize("message, wait", [
+    ("429 RESOURCE_EXHAUSTED. {'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '41s'}", 42),
+    ("429 RESOURCE_EXHAUSTED. {'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '41.5s'}", 42.5),
+    ('429 {"error": {"details": [{"retryDelay": "30s"}]}}', 31),
+])
+def test_backoff_reads_retry_delay_with_a_fraction_or_json_quotes(message, wait):
+    calls, slept = [], []
+
+    def call():
+        calls.append(1)
+        if len(calls) < 2:
+            raise ApiError(429, message)
+        return "ok"
+
+    assert with_backoff(call, sleep=slept.append) == "ok"
+    assert slept == [wait]
+
+
 def test_backoff_stops_at_a_daily_cap_and_does_not_retry_client_errors():
     with pytest.raises(DailyQuotaExhausted):
         with_backoff(lambda: (_ for _ in ()).throw(ApiError(429, "quotaId: EmbedContentRequestsPerDayPerUser")),

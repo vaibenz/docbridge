@@ -52,7 +52,10 @@ class Pacer:
 
 
 def _retry_delay(err: Exception) -> float | None:
-    m = re.search(r"retry in ([\d.]+)s|'retryDelay': '(\d+)s'", str(err))
+    # retryDelay is a protobuf Duration, which may carry a fraction ("1.5s"), and shows up in single quotes
+    # in google-genai's dict repr but double quotes in a raw JSON body. Only "'52s'" used to match, so
+    # "'retryDelay': '41.5s'" or "\"retryDelay\": \"41s\"" fell back to a 2 s wait and burned retries.
+    m = re.search(r"retry in (\d+(?:\.\d+)?)s|[\"']retryDelay[\"']\s*:\s*[\"'](\d+(?:\.\d+)?)s[\"']", str(err))
     if not m:
         return None
     return float(m.group(1) or m.group(2))
