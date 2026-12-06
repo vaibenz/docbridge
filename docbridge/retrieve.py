@@ -18,6 +18,7 @@ one of them, so access control holds on every path, not just the vector store.
 from __future__ import annotations
 
 import math
+import threading
 from collections import defaultdict
 from typing import Iterable, Protocol, Sequence
 
@@ -56,6 +57,12 @@ class BM25Index:
         self.k1, self.b = k1, b
         self._chunks: dict[str, Chunk] = {}
         self._dirty = True
+        # The index is built lazily by the first search, and questions run on several threads at once. Two of
+        # them used to build it together: the second reset the postings to {} and refilled them while the first,
+        # already done, searched them, so its question was scored on only some of its terms. Now one thread
+        # builds under the lock and the finished index is published whole, as one tuple.
+        self._lock = threading.Lock()
+        self._index: tuple[list[str], dict[str, tuple[np.ndarray, np.ndarray]], dict[str, np.ndarray], int] | None = None
 
     @classmethod
     def from_chunks(cls, chunks: Iterable[Chunk], **kw) -> "BM25Index":
@@ -64,25 +71,35 @@ class BM25Index:
         return index
 
     def add(self, chunks: Iterable[Chunk]) -> None:
-        for c in chunks:
-            self._chunks[c.chunk_id] = c
-        self._dirty = True
+        with self._lock:
+            for c in chunks:
+                self._chunks[c.chunk_id] = c
+            self._dirty = True
 
     def remove(self, chunk_ids: Iterable[str]) -> None:
-        for cid in chunk_ids:
-            self._chunks.pop(cid, None)
-        self._dirty = True
+        with self._lock:
+            for cid in chunk_ids:
+                self._chunks.pop(cid, None)
+            self._dirty = True
 
     def __len__(self) -> int:
         return len(self._chunks)
 
-    def _build(self) -> None:
-        self._ids = list(self._chunks)
-        n = len(self._ids)
+    def _built(self):
+        """The current index, built first if chunks were added or removed since the last build."""
+        with self._lock:
+            if self._dirty or self._index is None:
+                self._index = self._build()
+                self._dirty = False
+            return self._index
+
+    def _build(self):
+        ids = list(self._chunks)
+        n = len(ids)
         postings: dict[str, list[tuple[int, int]]] = defaultdict(list)
         lengths = np.zeros(n, dtype=np.float32)
         group_rows: dict[str, list[int]] = defaultdict(list)
-        for i, cid in enumerate(self._ids):
+        for i, cid in enumerate(ids):
             chunk = self._chunks[cid]
             toks = normalize_tokens(f"{chunk.title} {chunk.text}")
             lengths[i] = len(toks)
@@ -95,36 +112,36 @@ class BM25Index:
                 group_rows[g].append(i)
         avg = float(lengths.mean()) if n else 1.0
         norm = self.k1 * (1 - self.b + self.b * lengths / max(avg, 1e-9))
-        self._postings = {}
+        weights = {}
         for t, plist in postings.items():
             rows = np.fromiter((p[0] for p in plist), dtype=np.int64, count=len(plist))
             tf = np.fromiter((p[1] for p in plist), dtype=np.float32, count=len(plist))
             idf = math.log(1 + (n - len(plist) + 0.5) / (len(plist) + 0.5))
             # Precompute the full per posting weight: idf * tf * (k1 + 1) / (tf + norm)
-            self._postings[t] = (rows, (idf * tf * (self.k1 + 1) / (tf + norm[rows])).astype(np.float32))
-        self._group_rows = {g: np.asarray(r, dtype=np.int64) for g, r in group_rows.items()}
-        self._n = n
-        self._dirty = False
+            weights[t] = (rows, (idf * tf * (self.k1 + 1) / (tf + norm[rows])).astype(np.float32))
+        rows_by_group = {g: np.asarray(r, dtype=np.int64) for g, r in group_rows.items()}
+        # The chunks themselves, by row, so a search never looks one up in the dict that add() changes.
+        return [self._chunks[cid] for cid in ids], weights, rows_by_group, n
 
-    def _allowed(self, groups: Sequence[str]) -> np.ndarray:
-        mask = np.zeros(self._n, dtype=bool)
+    @staticmethod
+    def _allowed(rows_by_group: dict[str, np.ndarray], n: int, groups: Sequence[str]) -> np.ndarray:
+        mask = np.zeros(n, dtype=bool)
         for g in groups:
-            rows = self._group_rows.get(g)
+            rows = rows_by_group.get(g)
             if rows is not None:
                 mask[rows] = True
         return mask
 
     def search(self, query: str, k: int, groups: Sequence[str]) -> list[Hit]:
-        if self._dirty:
-            self._build()
-        if self._n == 0:
+        chunks, weights, rows_by_group, n = self._built()
+        if n == 0:
             return []
-        scores = np.zeros(self._n, dtype=np.float32)
+        scores = np.zeros(n, dtype=np.float32)
         for t in dict.fromkeys(normalize_tokens(query)):
-            entry = self._postings.get(t)
+            entry = weights.get(t)
             if entry is not None:
                 np.add.at(scores, entry[0], entry[1])
-        scores[~self._allowed(groups)] = 0.0
+        scores[~self._allowed(rows_by_group, n, groups)] = 0.0
         candidates = np.flatnonzero(scores > 0)
         if candidates.size == 0:
             return []
@@ -137,7 +154,7 @@ class BM25Index:
             above = candidates[top > cut]
             candidates = np.concatenate([above, candidates[top == cut][:k - above.size]])
         order = candidates[np.argsort(-scores[candidates], kind="stable")]
-        return [Hit(self._chunks[self._ids[i]], float(scores[i]), {"bm25_score": float(scores[i])}) for i in order]
+        return [Hit(chunks[i], float(scores[i]), {"bm25_score": float(scores[i])}) for i in order]
 
 
 def rrf_fuse(rankings: Sequence[Sequence[Hit]], k: int, rrf_k: int = 60,

@@ -192,6 +192,67 @@ def test_memory_store_search_is_safe_while_the_corpus_is_reingested():
     assert not errors, errors[0]
 
 
+def test_bm25_first_searches_on_many_threads_all_see_the_whole_index():
+    # The index is built by the first search. Questions run on a thread pool, so after start up or a re-ingest
+    # several arrive together: a second thread rebuilding reset the postings to {} and refilled them while the
+    # first was already searching them, and that question was scored on only some of its terms (or failed with
+    # "dictionary changed size during iteration" if chunks were added meanwhile).
+    import threading
+
+    words = [f"term{i}" for i in range(400)]
+    rng = np.random.default_rng(1)
+    chunks = [Chunk(f"d{i}.md", "s1", 0, " ".join(rng.choice(words, 40))) for i in range(3000)]
+    query = " ".join(words[:60])
+    want = [(h.chunk.chunk_id, h.score) for h in BM25Index.from_chunks(chunks).search(query, 10, ["all"])]
+    bad, errors = [], []
+    for _ in range(10):
+        index = BM25Index.from_chunks(chunks)
+        start = threading.Barrier(8)
+
+        def ask():
+            try:
+                start.wait()
+                got = [(h.chunk.chunk_id, h.score) for h in index.search(query, 10, ["all"])]
+                if got != want:
+                    bad.append(got)
+            except BaseException as e:  # pragma: no cover - reported below
+                errors.append(e)
+
+        threads = [threading.Thread(target=ask) for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    assert not errors, errors[0]
+    assert not bad, f"{len(bad)} searches saw a partial index"
+
+    # Chunks added and removed while questions are searching: no search may fail.
+    index = BM25Index.from_chunks(chunks)
+    extra = [Chunk(f"x{i}.md", "s1", 0, " ".join(rng.choice(words, 40))) for i in range(500)]
+    done = threading.Event()
+
+    def churn():
+        try:
+            for _ in range(20):
+                index.add(extra)
+                index.remove([c.chunk_id for c in extra])
+        except BaseException as e:  # pragma: no cover
+            errors.append(e)
+        finally:
+            done.set()
+
+    writer = threading.Thread(target=churn)
+    writer.start()
+    try:
+        while not done.is_set():
+            assert len(index.search(query, 10, ["all"])) == 10
+    except BaseException as e:
+        errors.append(e)
+    finally:
+        writer.join()
+    assert not errors, errors[0]
+
+
 def test_bm25_top_k_breaks_ties_at_the_cut_by_chunk_order():
     # Every even chunk scores the same, every odd one lower; a top k must be the first k of the full ranking.
     chunks = [Chunk(f"f{i:02d}.md", "s1", 0, "leave" if i % 2 == 0 else "leave policy") for i in range(7)]
