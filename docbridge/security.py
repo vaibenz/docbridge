@@ -83,7 +83,8 @@ _HTML_TAG = re.compile(r"</?[A-Za-z][A-Za-z0-9:-]*(?:[\s/][^>]*)?>")
 _BARE_URL = re.compile(r"\b(?:https?://|www\.)[^\s<>()\]]+", re.I)
 # A link reference definition ("[r]: //evil.example/x" on a line of its own) gives "[text][r]" and
 # "![x][r]" their target from somewhere else in the answer, so it is checked like an inline link.
-_MD_REF_DEF = re.compile(r"^[ ]{0,3}\[([^\]\n]+)\]:[ \t]*(<[^>\n]*>|\S+)[^\n]*$", re.M)
+# CommonMark lets the destination start on the next line ("[r]:" then "//evil.example/x" below it).
+_MD_REF_DEF = re.compile(r"^[ ]{0,3}\[([^\]\n]+)\]:[ \t]*(?:\n[ \t]*)?(<[^>\n]*>|\S+)[^\n]*$", re.M)
 
 
 _SCHEME = re.compile(r"([a-z][a-z0-9+.-]*):", re.I)
