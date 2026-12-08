@@ -75,9 +75,24 @@ class AccessMap:
             raise ValueError(f"access file: unknown section {', '.join(map(repr, unknown))}, "
                              "expected users, domains or admins")
         users, domains = _mapping("users", data.get("users", {})), _mapping("domains", data.get("domains", {}))
+        admins = _names("admins", data.get("admins", []))
+        # Every name here is matched exactly, so one that can never match locked someone out with nothing
+        # to say why: "hr " is not the manifest's "hr", " alice@x" is no signed in address, and a domain
+        # written "@harbourline.example" is never the part after the @ that it is compared with.
+        for where, email in [("users", k) for k in users] + [("admins", a) for a in admins]:
+            _exact(where, email)
+            if email.count("@") != 1:
+                raise ValueError(f"access file: {where} entry {email!r} is not an email address")
+        for d in domains:
+            _exact("domains", d)
+            if "@" in d:
+                raise ValueError(f"access file: domain {d!r} must be the part after the @, such as {d.rsplit('@', 1)[-1]!r}")
+        for where, groups in [(f"users.{k}", v) for k, v in users.items()] + [(f"domains.{k}", v) for k, v in domains.items()]:
+            for g in _names(where, groups):
+                _exact(where, g)
         return cls({k.lower(): _names(f"users.{k}", v) for k, v in users.items()},
                    {k.lower(): _names(f"domains.{k}", v) for k, v in domains.items()},
-                   [a.lower() for a in _names("admins", data.get("admins", []))])
+                   [a.lower() for a in admins])
 
     def groups_for(self, email: str | None) -> set[str]:
         if not email:
@@ -94,6 +109,11 @@ def _mapping(where: str, value: object) -> dict:
     if not isinstance(value, dict):
         raise ValueError(f"access file: {where} must be an object of names to groups, got {value!r}")
     return value
+
+
+def _exact(where: str, name: str) -> None:
+    if not name.strip() or name != name.strip():
+        raise ValueError(f"access file: {where} has a blank or padded name {name!r}")
 
 
 def _names(where: str, value: object) -> list[str]:

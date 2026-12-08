@@ -250,6 +250,24 @@ def test_access_file_of_the_wrong_shape_is_refused_with_what_is_wrong(tmp_path, 
         AccessMap.load(path)
 
 
+@pytest.mark.parametrize("bad, message", [
+    ({"users": {"hr.lead@harbourline.example": ["hr "]}}, "padded name 'hr '"),
+    ({"domains": {"harbourline.example": [""]}}, "blank or padded"),
+    ({"users": {" hr.lead@harbourline.example": ["hr"]}}, "padded name"),
+    ({"admins": ["ops@harbourline.example "]}, "padded name"),
+    ({"users": {"hr.lead": ["hr"]}}, "is not an email address"),
+    ({"admins": ["ops"]}, "is not an email address"),
+    ({"domains": {"@harbourline.example": ["staff"]}}, "the part after the @, such as 'harbourline.example'"),
+])
+def test_access_file_names_that_can_never_match_are_refused(tmp_path, bad, message):
+    # Names are matched exactly: "hr " is not the manifest's group "hr", and "@harbourline.example" is never
+    # the domain of a signed in address. Each used to load and quietly give its users nothing.
+    path = tmp_path / "access.json"
+    path.write_text(json.dumps(bad))
+    with pytest.raises(ValueError, match=message):
+        AccessMap.load(path)
+
+
 def test_example_access_file_loads():
     access = AccessMap.load(ROOT / "access.example.json")
     assert "admin" in access.groups_for("ops@harbourline.example")
