@@ -30,7 +30,8 @@ from .graph import PUBLIC_GROUP, RagPipeline
 from .ingest.chunker import split_sentences
 from .models import Hit
 
-CITATION = re.compile(r"\s*\[(\d+)\]")
+# "[1]", and the grouped "[1, 3]" that the pipeline reads as both passages (graph._CITATION).
+CITATION = re.compile(r"\s*\[(\d+(?:\s*,\s*\d+)*)\]")
 
 
 @dataclass
@@ -87,13 +88,15 @@ def sentence_supported(sentence: str, sources: Sequence[str], threshold: float =
 def groundedness(answer: str, relevant: Sequence[Hit]) -> float | None:
     """Fraction of answer sentences supported by the chunks they cite. None for declined answers."""
     # Move trailing citations inside the sentence: "long. [1] Next" becomes "long [1]. Next"
-    normalised = re.sub(r"([.!?])\s*((?:\[\d+\]\s*)+)", lambda m: f" {m.group(2).strip()}{m.group(1)} ", answer)
+    normalised = re.sub(r"([.!?])\s*((?:\[\d+(?:\s*,\s*\d+)*\]\s*)+)", lambda m: f" {m.group(2).strip()}{m.group(1)} ", answer)
     sentences = [s for s in split_sentences(normalised) if s.strip()]
     if not sentences or not relevant:
         return None
     supported = 0
     for s in sentences:
-        cited = [int(n) for n in CITATION.findall(s) if 0 < int(n) <= len(relevant)]
+        # A grouped "[1, 3]" cites both passages. Read as no citation, a sentence the pipeline itself
+        # credits to two passages counted as unsupported, and its numbers as words it had to support.
+        cited = [int(n) for group in CITATION.findall(s) for n in group.split(",") if 0 < int(n) <= len(relevant)]
         sources = [relevant[n - 1].chunk.text for n in cited] or [h.chunk.text for h in relevant]
         if cited and sentence_supported(CITATION.sub("", s), sources):
             supported += 1

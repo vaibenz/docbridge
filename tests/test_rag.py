@@ -135,6 +135,15 @@ def test_groundedness_scoring():
     assert sentence_supported("14 characters minimum", ["Passwords must be at least 14 characters long."])
 
 
+def test_groundedness_reads_a_grouped_citation_as_both_passages():
+    # The pipeline credits "[1, 2]" to passages 1 and 2; groundedness used to read it as no citation at all.
+    hits = [_hit("Passwords must be at least 14 characters long."), _hit("Passwords expire every 90 days.")]
+    assert groundedness("Passwords are 14 characters long and expire every 90 days [1, 2].", hits) == 1.0
+    assert groundedness("Passwords must be at least 14 characters long. [1,2]", hits) == 1.0
+    # Both passages together still have to support the sentence.
+    assert groundedness("Passwords are emailed to your manager every week [1, 2].", hits) == 0.0
+
+
 @pytest.mark.parametrize("key, value", [("gold", "employee_handbook.pdf#p12"), ("expect", "18"),
                                         ("groups", "hr"), ("gold", [2])])
 def test_load_items_refuses_fields_that_are_not_lists_of_strings(tmp_path, key, value):
