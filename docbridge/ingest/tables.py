@@ -15,18 +15,22 @@ from ..models import Chunk
 
 
 def rows_to_chunks(rows: Iterable[dict], source: str, title: str, groups: tuple[str, ...]) -> list[Chunk]:
-    """A row is cited by its first value ("row:Tuas"). Rows that share that value (a site listed once per
+    """A row is cited by its first value ("row:Tuas"), or by its place among the rows ("row:#3") when that is blank. Rows that share that value (a site listed once per
     quarter, say) are told apart by index, so each keeps its own chunk id instead of overwriting the last."""
     chunks: list[Chunk] = []
     seen: dict[str, int] = {}
-    for row in rows:
+    for n, row in enumerate(rows, start=1):
         # A missing cell is None (a short CSV row, a NULL from BigQuery): leave it out rather
         # than write "None", which reads to the model as a real value.
         cells = [(k.strip(), str(v).strip()) for k, v in row.items()
                  if k and v is not None and str(v).strip()]
         if not cells:
             continue
-        key = cells[0][1]
+        # The key is the first column's value. When that cell is blank the first filled cell used to stand in,
+        # so a row with no site but region "Singapore" was cited as row:Singapore, as if Singapore were a site.
+        # It is cited by its place among the rows instead ("row:#3"), which no value can be mistaken for.
+        first = next(iter(row.values()), None)
+        key = str(first).strip() if first is not None and str(first).strip() else f"#{n}"
         index = seen.get(key, 0)
         seen[key] = index + 1
         body = "; ".join(f"{k.replace('_', ' ')}: {v}" for k, v in cells)

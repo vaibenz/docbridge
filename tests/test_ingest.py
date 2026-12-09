@@ -97,6 +97,14 @@ def test_missing_cells_are_left_out_not_written_as_none(tmp_path):
     assert row.text == "Caps. site: Tuas."
 
 
+def test_a_row_with_a_blank_first_cell_is_cited_by_its_place(tmp_path):
+    # It used to be cited by the first filled cell, so this row read as the site "Singapore".
+    (tmp_path / "sites.csv").write_text("site,region\nTuas,Singapore\n,Singapore\n", encoding="utf-8")
+    tuas, blank = load_csv(tmp_path / "sites.csv", ("all",), "Sites")
+    assert tuas.location == "row:Tuas"
+    assert blank.location == "row:#2" and blank.text == "Sites. region: Singapore."
+
+
 def test_csv_saved_with_a_byte_order_mark(tmp_path):
     # Excel's "CSV UTF-8" writes a byte order mark first. Read as plain utf-8 it sticks to the
     # first header, so every row's text and its key column start with "\ufeffsite".
