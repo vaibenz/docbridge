@@ -121,6 +121,18 @@ def test_csv_with_a_repeated_column_name_is_refused(tmp_path):
     assert row.text == "Costs. site: Tuas; cost: 10."
 
 
+def test_a_csv_row_with_more_cells_than_the_header_is_refused(tmp_path):
+    # An unquoted comma in "Tuas, West" pushed Singapore into cost and dropped the real cost, 100, unseen.
+    (tmp_path / "costs.csv").write_text("site,region,cost\nJurong,Singapore,90\nTuas, West,Singapore,100\n",
+                                        encoding="utf-8")
+    with pytest.raises(ValueError, match="line 3 has 1 more cell"):
+        load_csv(tmp_path / "costs.csv", ("all",), "Costs")
+    # A trailing empty cell, as a spreadsheet export often writes, is not a shifted row.
+    (tmp_path / "trailing.csv").write_text("site,cost\nTuas,100,\n", encoding="utf-8")
+    (row,) = load_csv(tmp_path / "trailing.csv", ("all",), "Costs")
+    assert row.text == "Costs. site: Tuas; cost: 100."
+
+
 def test_markdown_saved_with_a_byte_order_mark(tmp_path):
     # Notepad and many Windows editors save "UTF-8" with a byte order mark. Read as plain utf-8 the
     # mark sits in front of the first "#", so the first heading is not a heading: it stays in the

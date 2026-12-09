@@ -46,7 +46,19 @@ def load_csv(path: Path, groups: tuple[str, ...], title: str = "") -> list[Chunk
         repeated = sorted({n for n in names if names.count(n) > 1})
         if repeated:
             raise ValueError(f"{path.name}: column {', '.join(map(repr, repeated))} appears more than once in the header")
-        return rows_to_chunks(reader, path.name, title or path.stem, groups)
+        return rows_to_chunks(_checked_rows(reader, path.name), path.name, title or path.stem, groups)
+
+
+def _checked_rows(reader: csv.DictReader, name: str) -> Iterable[dict]:
+    """DictReader keeps the cells past the last header under the key None, which rows_to_chunks drops. A row
+    that long is nearly always an unquoted comma inside a value ("Tuas, West,Singapore,100"), which shifts
+    every later cell into the wrong column, so the model read "cost: Singapore" and lost the real cost."""
+    for row in reader:
+        extra = [v for v in row.get(None) or [] if v.strip()]
+        if extra:
+            raise ValueError(f"{name}: line {reader.line_num} has {len(extra)} more cell(s) than the header "
+                             f"names; quote a value that contains a comma")
+        yield row
 
 
 def load_bigquery(query: str, source: str, title: str, groups: tuple[str, ...]) -> list[Chunk]:
