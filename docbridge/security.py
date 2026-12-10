@@ -73,8 +73,11 @@ def injection_score(text: str) -> Screening:
     return Screening(bool(strong) or len(weak) >= 2, tuple(strong + weak))
 
 
+# A label or alt text: CommonMark lets it hold a backslash escaped bracket ("[a\]b]"), and a pattern that
+# stopped at the first "]" missed both "![x][a\]b]" and its "[a\]b]: //evil.example/x" line, so the image loaded.
+_LABEL = r"((?:\\.|[^\\\]\n])*)"
 # Reference and shortcut images, "![x][r]", "![x][]" and "![r]", which load the URL of a "[r]: ..." line.
-_MD_REF_IMAGE = re.compile(r"!\[([^\]\n]*)\](?:\[([^\]\n]*)\])?")
+_MD_REF_IMAGE = re.compile(rf"!\[{_LABEL}\](?:\[{_LABEL}\])?")
 # Every tag, opening or closing, whatever its name: a list of dangerous ones always misses some
 # (<video poster>, <svg><image href>, <form action>, <base href>, <meta refresh>, <td background>), and a
 # scheme relative URL in one ("//evil.example/x") is not caught by the bare URL pass. As in a browser, a
@@ -84,7 +87,7 @@ _BARE_URL = re.compile(r"\b(?:https?://|www\.)[^\s<>()\]]+", re.I)
 # A link reference definition ("[r]: //evil.example/x" on a line of its own) gives "[text][r]" and
 # "![x][r]" their target from somewhere else in the answer, so it is checked like an inline link.
 # CommonMark lets the destination start on the next line ("[r]:" then "//evil.example/x" below it).
-_MD_REF_DEF = re.compile(r"^[ ]{0,3}\[([^\]\n]+)\]:[ \t]*(?:\n[ \t]*)?(<[^>\n]*>|\S+)[^\n]*$", re.M)
+_MD_REF_DEF = re.compile(rf"^[ ]{{0,3}}\[(?!\]){_LABEL}\]:[ \t]*(?:\n[ \t]*)?(<[^>\n]*>|\S+)[^\n]*$", re.M)
 
 
 _SCHEME = re.compile(r"([a-z][a-z0-9+.-]*):", re.I)
