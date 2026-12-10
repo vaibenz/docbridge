@@ -40,6 +40,12 @@ def load_manifest(folder: Path) -> dict:
     for name, spec in manifest.items():
         if not isinstance(spec, dict):
             raise ValueError(f"manifest.json: the entry for {name} must be an object, got {spec!r}")
+        # A misspelt key ("group", "Groups") was skipped without a word, so the file got no groups and was
+        # hidden from everyone it was shared with, the very lock out the group name checks below refuse.
+        unknown = sorted(set(spec) - {"groups", "title"})
+        if unknown:
+            raise ValueError(f"manifest.json: the entry for {name} has unknown key {', '.join(map(repr, unknown))}, "
+                             "expected groups or title")
         if not isinstance(spec.get("title", ""), str):
             raise ValueError(f"manifest.json: title for {name} must be a string, got {spec['title']!r}")
     return manifest
