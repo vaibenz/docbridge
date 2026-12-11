@@ -18,6 +18,13 @@ def test_split_sentences_keeps_decimals():
         "The budget is 4.5 percent.", "Bonus is one month."]
 
 
+def test_split_sentences_ends_a_sentence_after_a_closing_quote_or_bracket():
+    # A full stop inside quotes or brackets used to glue the next sentence on, so overlap carried both.
+    assert split_sentences('Write "approved." Then it is paid. Keep receipts (for audit.) "Lost" ones need a form.') == [
+        'Write "approved."', "Then it is paid.", "Keep receipts (for audit.)", '"Lost" ones need a form.']
+    assert split_sentences("Say \u201cyes.\u201d (See the form.) Done.") == ["Say \u201cyes.\u201d", "(See the form.)", "Done."]
+
+
 def test_chunks_respect_budget_and_overlap():
     text = " ".join(f"Sentence number {i} has exactly seven words." for i in range(30))
     chunks = chunk_text(text, max_words=40, overlap_sentences=1)

@@ -9,7 +9,12 @@ from __future__ import annotations
 
 import re
 
-_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9])")
+# A full stop may be followed by a closing quote or bracket ('He said "stop." Then') and the next sentence may
+# open with one ('(See below.)'), so both are allowed around the break; the lookbehinds are fixed width. A "["
+# does not open a sentence, so a citation after a full stop ("long. [1] Next") stays with the sentence it cites.
+_CLOSE = "\"'\u201d\u2019)]"
+_OPEN = "\"'\u201c\u2018("
+_SENTENCE_END = re.compile(rf"(?:(?<=[.!?])|(?<=[.!?][{re.escape(_CLOSE)}]))\s+(?=[{re.escape(_OPEN)}]?[A-Z0-9])")
 
 
 def split_sentences(text: str) -> list[str]:
