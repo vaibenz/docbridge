@@ -180,6 +180,22 @@ def test_closing_hashes_are_not_part_of_a_heading(tmp_path):
     assert [c.text for c in chunks] == ["Leave. Staff get 20 days.", "C#. Use .NET 8."]
 
 
+def test_an_underlined_heading_starts_a_section(tmp_path):
+    # "Leave" then "=====" is a Markdown heading. It used to stay in the text, so "=====" reached the
+    # chunk and the section ran into the one before it under the earlier section's citation.
+    (tmp_path / "notes.md").write_text("Intro line.\n\nLeave\n=====\n\nStaff get 20 days.\n\n"
+                                       "Travel\n------\n\nBook economy.\n\n---\n\nSigned HR.\n")
+    chunks = load_text(tmp_path / "notes.md", ("all",), "Notes")
+    assert [(c.location, c.text) for c in chunks] == [
+        ("s1", "Intro line."), ("s2", "Leave. Staff get 20 days."), ("s3", "Travel. Book economy. --- Signed HR.")]
+
+
+def test_a_list_item_above_a_rule_is_not_a_heading(tmp_path):
+    (tmp_path / "notes.md").write_text("Steps:\n\n- Submit receipts\n---\n\nDone.\n")
+    assert [c.text for c in load_text(tmp_path / "notes.md", ("all",), "Notes")] == [
+        "Steps: - Submit receipts --- Done."]
+
+
 def test_hidden_files_in_the_corpus_folder_are_skipped(tmp_path):
     # Copying a folder from a Mac onto a share or into a zip leaves a "._name" file of resource fork
     # bytes beside each real one. "._handbook.pdf" is not a PDF, and pypdf failing on it stopped the

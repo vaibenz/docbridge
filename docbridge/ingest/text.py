@@ -3,8 +3,9 @@
 Sections start at Markdown headings (or at the top of the file), and each
 section is chunked on sentence boundaries like PDF pages are. Chunks are cited
 as `file#s2` for the second section. A heading's optional closing run of `#`s
-("## Leave ##") is dropped, as Markdown does. A `#` line inside a fenced code block
-(a shell comment, say) is code, not a heading.
+("## Leave ##") is dropped, as Markdown does. An underlined heading ("Leave" then "=====",
+or "-----") starts a section too. A `#` line inside a fenced code block (a shell comment,
+say) is code, not a heading.
 """
 
 from __future__ import annotations
@@ -19,6 +20,10 @@ _HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*)$")
 _FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
 # The optional closing run of #s ("## Leave ##"), which is markup, not part of the heading text.
 _CLOSING = re.compile(r"(^|\s+)#+\s*$")
+# The underline of a setext heading: "Leave" then "=====" (level 1) or "-----" (level 2).
+_UNDERLINE = re.compile(r"^\s{0,3}(=+|-+)\s*$")
+# A line that cannot be underlined into a heading: a list item, a quote, a table row or an ATX heading.
+_NOT_SETEXT = re.compile(r"^\s{0,3}([-*+]\s|\d+[.)]\s|>|\||#)")
 
 
 def _heading_sentence(text: str) -> str:
@@ -30,12 +35,24 @@ def _heading_sentence(text: str) -> str:
 def split_sections(text: str) -> list[str]:
     sections: list[list[str]] = [[]]
     fence = ""  # the open fence ("```" or "~~~~", say), empty outside a code block
-    for line in text.splitlines():
+    lines = text.splitlines()
+    for n, line in enumerate(lines):
         f = _FENCE.match(line)
         if f and not fence:
             fence = f.group(1)
         elif f and f.group(1)[0] == fence[0] and len(f.group(1)) >= len(fence) and not line.strip()[len(f.group(1)):]:
             fence = ""  # a closing fence: same character, at least as long, nothing after it
+        # "Leave" then "=====" is a heading too. Missed, the "=====" reached the chunks as text and the
+        # section ran into the one before it. Only a one line paragraph is taken as the heading text,
+        # so a "---" under a blank line stays a rule and one under a longer paragraph is left alone.
+        if (not fence and not f and n >= 1 and _UNDERLINE.match(line) and lines[n - 1].strip()
+                and not _NOT_SETEXT.match(lines[n - 1]) and (n < 2 or not lines[n - 2].strip())
+                and sections[-1] and sections[-1][-1] == lines[n - 1]):
+            title = sections[-1].pop()
+            if any(l.strip() for l in sections[-1]):
+                sections.append([])
+            sections[-1].append(_heading_sentence(title))
+            continue
         m = None if fence or f else _HEADING.match(line)
         if m and any(l.strip() for l in sections[-1]):
             sections.append([])
