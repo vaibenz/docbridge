@@ -87,7 +87,11 @@ _BARE_URL = re.compile(r"\b(?:https?://|www\.)[^\s<>()\]]+", re.I)
 # A link reference definition ("[r]: //evil.example/x" on a line of its own) gives "[text][r]" and
 # "![x][r]" their target from somewhere else in the answer, so it is checked like an inline link.
 # CommonMark lets the destination start on the next line ("[r]:" then "//evil.example/x" below it).
-_MD_REF_DEF = re.compile(rf"^[ ]{{0,3}}\[(?!\]){_LABEL}\]:[ \t]*(?:\n[ \t]*)?(<[^>\n]*>|\S+)[^\n]*$", re.M)
+# A definition inside a block quote or a list item ("> [r]: //evil.example/x", "- [r]: ...") still defines
+# [r] for the whole answer, so the quote and list markers in front of it, and the indent of a line that
+# continues a list item, are skipped too.
+_CONTAINER = r"(?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t])))*[ \t]*"
+_MD_REF_DEF = re.compile(rf"^{_CONTAINER}\[(?!\]){_LABEL}\]:[ \t]*(?:\n[ \t>]*)?(<[^>\n]*>|\S+)[^\n]*$", re.M)
 
 
 _SCHEME = re.compile(r"([a-z][a-z0-9+.-]*):", re.I)
