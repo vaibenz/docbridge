@@ -90,6 +90,14 @@ class AccessMap:
         for where, groups in [(f"users.{k}", v) for k, v in users.items()] + [(f"domains.{k}", v) for k, v in domains.items()]:
             for g in _names(where, groups):
                 _exact(where, g)
+        # Emails and domains are matched ignoring case, so "Alice@x" and "alice@x" are one person. Lowered
+        # into one dict below, the later entry replaced the earlier one and its groups were dropped unsaid.
+        for where, names in (("users", users), ("domains", domains)):
+            lowered = [n.lower() for n in names]
+            twice = sorted({n for n in lowered if lowered.count(n) > 1})
+            if twice:
+                raise ValueError(f"access file: {where} lists {', '.join(map(repr, twice))} more than once "
+                                 "(names are matched ignoring case); merge the entries into one")
         return cls({k.lower(): _names(f"users.{k}", v) for k, v in users.items()},
                    {k.lower(): _names(f"domains.{k}", v) for k, v in domains.items()},
                    [a.lower() for a in admins])

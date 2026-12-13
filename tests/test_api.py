@@ -268,6 +268,23 @@ def test_access_file_names_that_can_never_match_are_refused(tmp_path, bad, messa
         AccessMap.load(path)
 
 
+@pytest.mark.parametrize("bad, message", [
+    ({"users": {"Alice@harbourline.example": ["hr"], "alice@harbourline.example": ["finance"]}},
+     "users lists 'alice@harbourline.example' more than once"),
+    ({"domains": {"Harbourline.example": ["staff"], "harbourline.example": ["ops"]}},
+     "domains lists 'harbourline.example' more than once"),
+])
+def test_access_file_entries_that_differ_only_in_case_are_refused(tmp_path, bad, message):
+    # Both entries are the same address once lowered, and the later one used to replace the earlier, so
+    # alice silently lost hr (or every staff member lost staff) to whichever line came last in the file.
+    path = tmp_path / "access.json"
+    path.write_text(json.dumps(bad))
+    with pytest.raises(ValueError, match=message):
+        AccessMap.load(path)
+    path.write_text(json.dumps({"users": {"Alice@harbourline.example": ["hr"], "bob@harbourline.example": ["hr"]}}))
+    assert "hr" in AccessMap.load(path).groups_for("alice@harbourline.example")
+
+
 def test_example_access_file_loads():
     access = AccessMap.load(ROOT / "access.example.json")
     assert "admin" in access.groups_for("ops@harbourline.example")
