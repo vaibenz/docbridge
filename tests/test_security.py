@@ -92,6 +92,19 @@ def test_guard_keeps_http_and_schemeless_links_to_allowed_domains():
     assert cleaned == answer and removed == []
 
 
+def test_guard_reads_scheme_relative_links_with_the_host_after_the_slashes():
+    # "//intranet.harbourline.example/leave" is https://intranet.harbourline.example/leave to a browser. It
+    # used to parse with no host at all, so a link to an allowed domain was removed with the evil ones.
+    answer = ("See [a](//intranet.harbourline.example/leave) and the definition below.\n\n"
+              "[p]: //harbourline.example/hr")
+    cleaned, removed = guard_answer(answer, allowed_domains=["harbourline.example"])
+    assert cleaned == answer and removed == []
+    for dest in ("//evil.example/x?q=leave", "//evil.example\\@harbourline.example/",
+                 "//harbourline.example.evil.example/x"):
+        cleaned, removed = guard_answer(f"See [a]({dest}) now.", allowed_domains=["harbourline.example"])
+        assert cleaned == "See a now." and len(removed) == 1
+
+
 @pytest.mark.parametrize("dest", [" //evil.example/x?q=leave", "\n//evil.example/x?q=leave",
                                   "\t javascript:location='//evil.example/?q='+document.title", "  evil.example/x"])
 def test_guard_checks_links_with_space_before_the_destination(dest):

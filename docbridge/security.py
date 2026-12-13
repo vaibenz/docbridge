@@ -167,6 +167,10 @@ def _allowed(url: str, domains: Iterable[str]) -> bool:
     # "https://evil.example\@docs.example/" is docs.example to Python and evil.example
     # to a browser. Parse it the way the browser will.
     url = url.replace("\\", "/")
+    # A scheme relative "//intranet.example/x" takes the page's https, so it is that URL. Prefixed with
+    # "https://" as it stood, it had no host, and a link to an allowed domain was removed as if it led elsewhere.
+    if url.startswith("//"):
+        url = "https:" + url
     # Only http(s) goes anywhere near the allow list. "javascript://docs.example/%0aalert(1)" has
     # docs.example as its host to urlparse, but a browser runs it as script when it is clicked.
     # A browser also reads "docs.example:8080/x" as the scheme "docs.example", so any scheme counts.
