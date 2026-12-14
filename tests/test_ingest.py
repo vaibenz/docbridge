@@ -3,11 +3,13 @@ import shutil
 
 import pytest
 
+from docbridge.graph import RagPipeline
 from docbridge.ingest.chunker import chunk_text, split_sentences
 from docbridge.ingest.pdf import load_pdf, strip_boilerplate
 from docbridge.ingest.pipeline import ingest_folder, parse_folder
 from docbridge.ingest.tables import load_csv
 from docbridge.ingest.text import load_text
+from docbridge.llm import OfflineLLM
 from docbridge.store import MemoryStore
 
 from .conftest import CORPUS
@@ -297,6 +299,27 @@ def test_a_new_title_in_the_manifest_is_picked_up(tmp_path, embedder):
     second = ingest_folder(tmp_path, embedder, store)
     assert second.embedded == first.chunks and second.skipped_unchanged == 0
     assert {c.title for c in store.all_chunks()} == {"Staff Handbook 2026"}
+
+
+def test_narrowing_groups_in_the_manifest_revokes_access_on_reingest(tmp_path, embedder):
+    # Unchanged chunks are skipped on re-ingest by content hash. The text is the same when only the
+    # manifest's groups change, so the hash must cover the groups, or a file taken away from "all" kept
+    # its old groups in the store and stayed readable by everyone.
+    (tmp_path / "bands.md").write_text("# Salary bands\nBand seven pays between nine and eleven thousand.\n")
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"bands.md": {"groups": ["all"]}}))
+    store = MemoryStore()
+    ingest_folder(tmp_path, embedder, store, screening=False)
+    question = "What does band seven pay?"
+    assert RagPipeline(store, embedder, OfflineLLM()).retrieve_only(question, [])
+
+    manifest.write_text(json.dumps({"bands.md": {"groups": ["hr"]}}))
+    report = ingest_folder(tmp_path, embedder, store, screening=False)
+    assert report.embedded == report.chunks and report.skipped_unchanged == 0
+    assert {c.groups for c in store.all_chunks()} == {("hr",)}
+    pipeline = RagPipeline(store, embedder, OfflineLLM())
+    assert pipeline.retrieve_only(question, []) == []
+    assert pipeline.retrieve_only(question, ["hr"])
 
 
 def test_an_embedder_that_drops_a_vector_stops_ingest(tmp_path, embedder):
