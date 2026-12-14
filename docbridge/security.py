@@ -167,6 +167,10 @@ def _allowed(url: str, domains: Iterable[str]) -> bool:
     # "https://evil.example\@docs.example/" is docs.example to Python and evil.example
     # to a browser. Parse it the way the browser will.
     url = url.replace("\\", "/")
+    # A browser also drops tabs and line breaks anywhere in a URL and spaces or control characters around
+    # it, so "< javascript:alert(1)%0a%3C!--@docs.example/>" is a javascript: link. Left in, they hid the
+    # scheme, and with "https://" put in front the host after the "@" passed the allow list.
+    url = re.sub(r"[\t\n\r]", "", url).strip("".join(map(chr, range(0x21))))
     # A scheme relative "//intranet.example/x" takes the page's https, so it is that URL. Prefixed with
     # "https://" as it stood, it had no host, and a link to an allowed domain was removed as if it led elsewhere.
     if url.startswith("//"):

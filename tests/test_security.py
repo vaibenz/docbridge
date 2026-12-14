@@ -85,6 +85,21 @@ def test_guard_refuses_non_http_links_with_an_allowed_host(url):
     assert len(removed) == 1
 
 
+@pytest.mark.parametrize("url", [
+    " javascript:alert(1)%0a%3C!--@harbourline.example/",
+    "\tjavascript:alert(1)%0a%3C!--@harbourline.example/",
+    "\x01javascript:alert(1)%0a%3C!--@harbourline.example/",
+])
+def test_guard_refuses_javascript_links_hidden_by_space_or_control_characters(url):
+    # A browser strips the space or control character in front and every tab, then runs the rest as script
+    # ("<!--" starts a comment in a script). Read with the space left in, there was no scheme, and with
+    # "https://" put in front the host was harbourline.example, after the "@".
+    for answer in (f"See [policy](<{url}>) now.", f"See [policy][r] now.\n\n[r]: <{url}>"):
+        cleaned, removed = guard_answer(answer, allowed_domains=["harbourline.example"])
+        assert "script" not in cleaned
+        assert len(removed) == 1
+
+
 def test_guard_keeps_http_and_schemeless_links_to_allowed_domains():
     answer = ("See [a](http://harbourline.example/a), [b](HTTPS://intranet.harbourline.example/b) "
               "and [c](intranet.harbourline.example/c).")
