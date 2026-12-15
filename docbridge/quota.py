@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import re
 import sqlite3
+import threading
 import time
 from collections import deque
 from pathlib import Path
@@ -88,11 +89,16 @@ def with_backoff(call: Callable[[], T], attempts: int = 12, sleep: Callable[[flo
 
 
 class EmbeddingCache:
-    """Vectors on disk, keyed by model, dimension, task and text."""
+    """Vectors on disk, keyed by model, dimension, task and text.
+
+    The server builds the embedder (and this cache) on the main thread and embeds each question on a worker
+    thread. A plain sqlite3 connection refuses use from any thread but its own, so with DOCBRIDGE_EMBED_CACHE
+    set every question failed with a ProgrammingError. The connection is shared and a lock serialises it."""
 
     def __init__(self, path: str | Path):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(str(path))
+        self.db = sqlite3.connect(str(path), check_same_thread=False)
+        self._lock = threading.Lock()
         self.db.execute("CREATE TABLE IF NOT EXISTS emb (key TEXT PRIMARY KEY, vec BLOB NOT NULL)")
 
     @staticmethod
@@ -101,13 +107,15 @@ class EmbeddingCache:
 
     def get_many(self, keys: list[str]) -> dict[str, np.ndarray]:
         out = {}
-        for i in range(0, len(keys), 500):
-            part = keys[i:i + 500]
-            rows = self.db.execute(f"SELECT key, vec FROM emb WHERE key IN ({','.join('?' * len(part))})", part)
-            out.update({k: np.frombuffer(v, dtype=np.float32) for k, v in rows})
+        with self._lock:
+            for i in range(0, len(keys), 500):
+                part = keys[i:i + 500]
+                rows = self.db.execute(f"SELECT key, vec FROM emb WHERE key IN ({','.join('?' * len(part))})", part)
+                out.update({k: np.frombuffer(v, dtype=np.float32) for k, v in rows})
         return out
 
     def put_many(self, items: dict[str, np.ndarray]) -> None:
-        self.db.executemany("INSERT OR REPLACE INTO emb VALUES (?, ?)",
-                            [(k, np.asarray(v, dtype=np.float32).tobytes()) for k, v in items.items()])
-        self.db.commit()
+        with self._lock:
+            self.db.executemany("INSERT OR REPLACE INTO emb VALUES (?, ?)",
+                                [(k, np.asarray(v, dtype=np.float32).tobytes()) for k, v in items.items()])
+            self.db.commit()

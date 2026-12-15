@@ -103,6 +103,30 @@ def test_cache_round_trip(tmp_path):
     assert list(again) == [k] and again[k].tolist() == [1, 2, 3]
 
 
+def test_cache_works_from_a_thread_other_than_the_one_that_opened_it(tmp_path):
+    # The server opens the cache on the main thread at start up and embeds questions on worker threads.
+    import threading
+
+    cache = EmbeddingCache(tmp_path / "e.sqlite")
+    keys = [EmbeddingCache.key("m", 3, "RETRIEVAL_QUERY", f"q{i}") for i in range(8)]
+    errors = []
+
+    def worker(k):
+        try:
+            cache.put_many({k: np.array([1, 2, 3], dtype=np.float32)})
+            assert list(cache.get_many([k])) == [k]
+        except Exception as e:  # collected, since an assert in a thread would not fail the test
+            errors.append(e)
+
+    threads = [threading.Thread(target=worker, args=(k,)) for k in keys]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    assert sorted(cache.get_many(keys)) == sorted(keys)
+
+
 def test_gemini_embedder_uses_the_cache_and_survives_a_429(tmp_path, monkeypatch):
     pytest.importorskip("google.genai")
     from google import genai
