@@ -43,6 +43,46 @@ def test_pacer_of_one_a_minute_still_paces():
     assert clock.t == pytest.approx(60)
 
 
+def test_pacer_lets_only_the_pace_through_when_threads_race_for_it():
+    # The server's worker threads share one pacer. Unlocked, several could see room for one more request
+    # and all send it, or one could sum the log while another changed it ("deque mutated during iteration").
+    import sys
+    import threading
+
+    class WouldWait(Exception):
+        pass
+
+    def sleep(s):
+        raise WouldWait  # the clock never moves, so only the first request in the window may go
+
+    old = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)  # switch threads as often as possible, so a race shows up
+    try:
+        for _ in range(100):
+            p = Pacer(1, clock=lambda: 0.0, sleep=sleep)
+            barrier = threading.Barrier(16)
+            sent, errors = [], []
+
+            def worker():
+                barrier.wait()
+                try:
+                    p.acquire()
+                    sent.append(1)
+                except WouldWait:
+                    pass
+                except Exception as e:
+                    errors.append(e)
+
+            threads = [threading.Thread(target=worker) for _ in range(16)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            assert errors == [] and len(sent) == 1
+    finally:
+        sys.setswitchinterval(old)
+
+
 class ApiError(Exception):
     def __init__(self, code, msg):
         super().__init__(msg)

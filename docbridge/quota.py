@@ -38,18 +38,25 @@ class Pacer:
             raise ValueError(f"a pace of {per_minute!r} per minute: it must be a whole number of at least 1")
         self.per_minute, self.clock, self.sleep = per_minute, clock, sleep
         self._log: deque[tuple[float, int]] = deque()
+        # The server shares one pacer between the questions it answers at once, on worker threads. Unlocked,
+        # two of them could both see room for one more request and both send it, overshooting the pace into
+        # a 429, or one could sum the log while another trimmed it and fail with "deque mutated during
+        # iteration". The check and the booking are one step under the lock; the wait happens outside it.
+        self._lock = threading.Lock()
 
     def acquire(self, units: int = 1) -> None:
         units = min(units, self.per_minute)
         while True:
-            now = self.clock()
-            while self._log and now - self._log[0][0] >= 60:
-                self._log.popleft()
-            used = sum(u for _, u in self._log)
-            if used + units <= self.per_minute:
-                self._log.append((now, units))
-                return
-            self.sleep(max(0.05, 60 - (now - self._log[0][0])))
+            with self._lock:
+                now = self.clock()
+                while self._log and now - self._log[0][0] >= 60:
+                    self._log.popleft()
+                used = sum(u for _, u in self._log)
+                if used + units <= self.per_minute:
+                    self._log.append((now, units))
+                    return
+                wait = max(0.05, 60 - (now - self._log[0][0]))
+            self.sleep(wait)
 
 
 def _retry_delay(err: Exception) -> float | None:
