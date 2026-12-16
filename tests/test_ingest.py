@@ -62,6 +62,15 @@ def test_boilerplate_lines_removed():
     assert strip_boilerplate(pages) == ["Page one body.", "Page two body.", "Page three body."]
 
 
+def test_a_line_repeated_on_one_page_is_not_boilerplate():
+    # pypdf often ends a line with a space, so the same line twice on one page can differ only in that
+    # space. Each page must count once per line, or a table's repeated "Eligible: yes" reads as a header.
+    pages = ["Header\nEligible: yes\nEligible: yes \nPage one body.", "Header\nPage two body.",
+             "Header\nPage three body."]
+    assert strip_boilerplate(pages) == ["Eligible: yes\nEligible: yes \nPage one body.", "Page two body.",
+                                        "Page three body."]
+
+
 def test_pdf_chunks_have_page_locations_and_no_running_header():
     chunks = load_pdf(CORPUS / "employee_handbook.pdf", ("all",), "Employee Handbook")
     assert {c.location for c in chunks} == {"p1", "p2", "p3"}

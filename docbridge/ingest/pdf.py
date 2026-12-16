@@ -21,7 +21,9 @@ def strip_boilerplate(pages: list[str]) -> list[str]:
     """Removes lines that repeat on most pages, such as running headers and footers."""
     if len(pages) < 2:
         return pages
-    counts = Counter(line.strip() for page in pages for line in set(page.splitlines()) if line.strip())
+    # Each page counts once per line. The set used to be taken before stripping, so the same line twice on
+    # one page, once with a trailing space as pypdf often leaves, counted as two pages and could be dropped.
+    counts = Counter(line for page in pages for line in {l.strip() for l in page.splitlines()} if line)
     repeated = {line for line, c in counts.items() if c >= max(2, len(pages) * 0.6)}
     return ["\n".join(l for l in page.splitlines() if l.strip() not in repeated) for page in pages]
 
