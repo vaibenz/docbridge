@@ -282,6 +282,19 @@ def test_sources_missing_from_manifest_are_locked_down(tmp_path):
     assert chunks and all(c.groups == () for c in chunks)
 
 
+
+def test_a_manifest_entry_in_the_wrong_case_is_refused(tmp_path):
+    # "Notes.md" in the manifest never matched the file notes.md, so the file got no groups and HR lost it.
+    import pytest
+
+    (tmp_path / "notes.md").write_text("The merit budget is 4.5 percent.", encoding="utf-8")
+    (tmp_path / "manifest.json").write_text(json.dumps({"Notes.md": {"groups": ["hr"]}}))
+    with pytest.raises(ValueError, match="'Notes.md' matches no file; the file is named 'notes.md'"):
+        parse_folder(tmp_path)
+    # A listed file, or an entry for a file that has since been deleted, is still fine.
+    (tmp_path / "manifest.json").write_text(json.dumps({"notes.md": {"groups": ["hr"]}, "Old.md": {"groups": ["hr"]}}))
+    assert {c.groups for c in parse_folder(tmp_path)} == {("hr",)}
+
 def test_ingest_is_incremental(tmp_path, embedder):
     shutil.copytree(CORPUS, tmp_path / "c")
     store = MemoryStore()

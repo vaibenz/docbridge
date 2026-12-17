@@ -68,12 +68,20 @@ def _groups(name: str, value: object) -> tuple[str, ...]:
 
 def parse_folder(folder: Path) -> list[Chunk]:
     manifest = load_manifest(folder)
+    # Hidden files are not sources: "._handbook.pdf" is the resource fork a Mac leaves when it
+    # copies a folder to a share or a zip, and parsing it as a PDF would stop the whole ingest.
+    paths = [p for p in sorted(folder.iterdir()) if not p.name.startswith(".") and p.is_file()]
+    # Names are matched exactly, so an entry for "Employee_Handbook.pdf" gave "employee_handbook.pdf" no
+    # groups and the file was hidden from everyone it was shared with. An entry that differs from an
+    # unlisted file only in case is that mistake, never a file of its own, so it stops ingestion.
+    names = {p.name for p in paths}
+    unlisted = {n.casefold(): n for n in names if n not in manifest}
+    for name in manifest:
+        if name not in names and name.casefold() in unlisted:
+            raise ValueError(f"manifest.json: entry {name!r} matches no file; the file is named "
+                             f"{unlisted[name.casefold()]!r} (names are matched exactly, case included)")
     chunks: list[Chunk] = []
-    for path in sorted(folder.iterdir()):
-        # Hidden files are not sources: "._handbook.pdf" is the resource fork a Mac leaves when it
-        # copies a folder to a share or a zip, and parsing it as a PDF would stop the whole ingest.
-        if path.name.startswith(".") or not path.is_file():
-            continue
+    for path in paths:
         spec = manifest.get(path.name, {})
         groups = _groups(path.name, spec.get("groups", ()))
         title = spec.get("title", "")
