@@ -4,7 +4,7 @@ import os
 import numpy as np
 import pytest
 
-from docbridge.evaluate import evaluate, groundedness, load_items, sentence_supported, to_markdown
+from docbridge.evaluate import EvalItem, evaluate, groundedness, load_items, sentence_supported, to_markdown
 from docbridge.graph import RagPipeline
 from docbridge.llm import IDK, OfflineLLM
 from docbridge.models import Chunk, Hit
@@ -38,7 +38,7 @@ def test_restricted_content_needs_the_group(pipeline):
     denied = pipeline.ask("What is the merit budget for this salary review?", ["all"])
     allowed = pipeline.ask("What is the merit budget for this salary review?", ["hr"])
     assert denied.answer == IDK
-    assert all("hr" not in h.chunk.groups for h in denied.retrieved)
+    assert all("hr" not in h.chunk.groups for h in denied.searched)
     assert "4.5 percent" in allowed.answer
 
 
@@ -174,6 +174,26 @@ def test_eval_harness_thresholds(pipeline):
     assert s["refusal_accuracy"] == 1.0
     assert s["access_leaks"] == 0
 
+
+
+class _LeaksOnRewrite(_Counting):
+    """Brings back an HR chunk for the first rewritten query only, so neither the first pass nor the
+    last retrieval shows it."""
+
+    def search(self, query, k, groups):
+        self.searches.append(query)
+        if query == "merit budget":
+            return [Hit(Chunk("comp.pdf", "p1", 0, "The merit budget is 4.5 percent.", groups=("hr",)), 1.0)]
+        return [_hit("Unrelated text.")]
+
+
+def test_eval_counts_a_leak_from_any_retrieval_in_the_loop():
+    fake = _LeaksOnRewrite(["merit budget", "salary review"])
+    pipeline = RagPipeline(None, None, fake, retriever=fake, guard=False)
+    item = EvalItem(id="q", question="raise?", groups=["all"], gold=[], expect=[])
+    report = evaluate(pipeline, [item])
+    assert fake.searches == ["raise?", "raise?", "merit budget", "salary review"]
+    assert report["summary"]["access_leaks"] == 1
 
 @pytest.mark.skipif(not os.environ.get("DOCBRIDGE_DATABASE_URL"), reason="needs Postgres with pgvector")
 def test_pgvector_store_round_trip():

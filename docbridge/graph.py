@@ -40,6 +40,7 @@ class RagState(TypedDict, total=False):
     tried: list[str]
     attempts: int
     hits: list[Hit]
+    searched: list[Hit]
     relevant: list[Hit]
     answer: str
     citations: list[str]
@@ -59,6 +60,9 @@ class RagResult:
     steps: list[str]
     latency_ms: float
     removed: list[str] = None
+    # Every hit of every retrieval in the loop, the rewritten queries' included. `retrieved` is only the last
+    # retrieval's, so a check on it alone never sees what an earlier rewrite brought back.
+    searched: list[Hit] = None
 
     @property
     def answered(self) -> bool:
@@ -70,7 +74,8 @@ def build_graph(retriever: Retriever, llm: LLM, k: int = 5, max_rewrites: int = 
     def retrieve(state: RagState) -> RagState:
         groups = sorted(set(state.get("groups", [])) | {PUBLIC_GROUP})
         hits = retriever.search(state["query"], k, groups)
-        return {"hits": hits, "steps": state.get("steps", []) + [f"retrieve:{state['query']}"]}
+        return {"hits": hits, "searched": state.get("searched", []) + hits,
+                "steps": state.get("steps", []) + [f"retrieve:{state['query']}"]}
 
     def grade(state: RagState) -> RagState:
         hits = state["hits"]
@@ -181,4 +186,5 @@ class RagPipeline:
             steps=state.get("steps", []),
             latency_ms=(time.perf_counter() - start) * 1000,
             removed=state.get("removed", []),
+            searched=state.get("searched", []),
         )

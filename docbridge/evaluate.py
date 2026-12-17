@@ -13,7 +13,7 @@ Metrics
 * answer accuracy share of answerable questions whose answer contains every expected string
 * groundedness    share of answer sentences supported by the chunks they cite
 * refusal accuracy share of unanswerable questions the system declined
-* access leaks    retrieved chunks outside the asker's groups (must be 0)
+* access leaks    retrieved chunks outside the asker's groups, in any retrieval of the loop (must be 0)
 """
 
 from __future__ import annotations
@@ -127,7 +127,9 @@ def evaluate(pipeline: RagPipeline, items: Sequence[EvalItem]) -> dict:
         first_pass = pipeline.retrieve_only(item.question, item.groups)
         out = pipeline.ask(item.question, item.groups)
         allowed = set(item.groups) | {PUBLIC_GROUP}
-        leaks = sum(1 for h in first_pass + out.retrieved if not (set(h.chunk.groups) & allowed))
+        # Every retrieval the loop made, not just the last: with two rewrites, a restricted chunk brought back
+        # by the first rewritten query reached the grader but was never counted, and the report said 0 leaks.
+        leaks = sum(1 for h in first_pass + out.searched if not (set(h.chunk.groups) & allowed))
         correct = None
         if item.answerable:
             correct = out.answered and all(e.lower() in out.answer.lower() for e in item.expect)
