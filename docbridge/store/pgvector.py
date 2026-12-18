@@ -48,6 +48,15 @@ class PgVectorStore:
         self.conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
         register_vector(self.conn)
         self.conn.execute(SCHEMA.format(table=table, dim=dim))
+        # CREATE TABLE IF NOT EXISTS keeps a table made for another embedder as it is. Switching from Gemini (768)
+        # to WordLlama (256) then started cleanly, since ingestion skips unchanged chunks by content hash and so
+        # never wrote a vector, and every question failed with "different vector dimensions 768 and 256".
+        stored = self.conn.execute(
+            "SELECT atttypmod FROM pg_attribute WHERE attrelid = %s::regclass AND attname = 'embedding'",
+            (table,)).fetchone()
+        if stored and stored[0] != dim:
+            raise ValueError(f"table {table} holds {stored[0]} dimension embeddings but the embedder makes {dim}: "
+                             f"re-embed into a new table or drop this one")
         try:
             self.conn.execute("SET hnsw.iterative_scan = relaxed_order")
         except psycopg.Error:

@@ -215,6 +215,22 @@ def test_pgvector_store_round_trip():
     store.conn.execute("DROP TABLE docbridge_test")
 
 
+@pytest.mark.skipif(not os.environ.get("DOCBRIDGE_DATABASE_URL"), reason="needs Postgres with pgvector")
+def test_pgvector_store_refuses_a_table_made_for_another_dimension():
+    # An embedder switch left the old table in place: the store opened, ingestion re-embedded nothing (the
+    # content hashes matched) and every search failed with "different vector dimensions 3 and 4".
+    from docbridge.store.pgvector import PgVectorStore
+
+    store = PgVectorStore(os.environ["DOCBRIDGE_DATABASE_URL"], dim=3, table="docbridge_test_dim")
+    try:
+        with pytest.raises(ValueError, match="holds 3 dimension embeddings but the embedder makes 4"):
+            PgVectorStore(os.environ["DOCBRIDGE_DATABASE_URL"], dim=4, table="docbridge_test_dim")
+        PgVectorStore(os.environ["DOCBRIDGE_DATABASE_URL"], dim=3, table="docbridge_test_dim").close()
+    finally:
+        store.conn.execute("DROP TABLE docbridge_test_dim")
+        store.close()
+
+
 def test_markdown_report_keeps_a_multi_line_answer_on_one_table_row():
     # Model answers are often several lines (a list of steps). A raw newline ended the table row early, so
     # the rest of the answer, and every row after it, rendered as loose text under a broken table.
