@@ -29,8 +29,12 @@ class Chunk:
     def content_hash(self) -> str:
         # Everything that ends up in the stored row or the embedded text ("title\ntext"),
         # so a change to any of it, a manifest rename included, re-embeds the chunk.
+        # A comma inside a group name is escaped: joined as it stood, the one group "hr,finance" (a typo nobody
+        # is in) hashed the same as the groups "hr" and "finance", so fixing the manifest skipped the chunks as
+        # unchanged and the file stayed locked away. Names without a comma or backslash hash as before.
+        groups = ",".join(g.replace("\\", "\\\\").replace(",", "\\,") for g in self.groups)
         return hashlib.sha256(
-            f"{self.chunk_id}|{self.title}|{self.kind}|{self.text}|{','.join(self.groups)}".encode()).hexdigest()[:16]
+            f"{self.chunk_id}|{self.title}|{self.kind}|{self.text}|{groups}".encode()).hexdigest()[:16]
 
 
 @dataclass

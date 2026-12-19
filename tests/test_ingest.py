@@ -344,6 +344,25 @@ def test_narrowing_groups_in_the_manifest_revokes_access_on_reingest(tmp_path, e
     assert pipeline.retrieve_only(question, ["hr"])
 
 
+def test_splitting_a_comma_group_in_the_manifest_reembeds_on_reingest(tmp_path, embedder):
+    # "hr,finance" written as one group name is a group nobody is in. Fixed to the two groups it meant, the
+    # chunks must be re-embedded with them: if the hash joined group names with a bare comma, both spellings
+    # hashed the same, the chunks were skipped as unchanged and the file stayed hidden from hr and finance.
+    (tmp_path / "bands.md").write_text("# Salary bands\nBand seven pays between nine and eleven thousand.\n")
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"bands.md": {"groups": ["hr,finance"]}}))
+    store = MemoryStore()
+    ingest_folder(tmp_path, embedder, store, screening=False)
+    question = "What does band seven pay?"
+    assert RagPipeline(store, embedder, OfflineLLM()).retrieve_only(question, ["hr"]) == []
+
+    manifest.write_text(json.dumps({"bands.md": {"groups": ["hr", "finance"]}}))
+    report = ingest_folder(tmp_path, embedder, store, screening=False)
+    assert report.embedded == report.chunks and report.skipped_unchanged == 0
+    assert {c.groups for c in store.all_chunks()} == {("hr", "finance")}
+    assert RagPipeline(store, embedder, OfflineLLM()).retrieve_only(question, ["hr"])
+
+
 def test_an_embedder_that_drops_a_vector_stops_ingest(tmp_path, embedder):
     # If the embedder returns fewer vectors than texts, the store used to zip them and skip the rest:
     # the report still counted every chunk as embedded, but the last one was in no index at all.
