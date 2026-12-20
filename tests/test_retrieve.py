@@ -276,3 +276,57 @@ def test_memory_store_breaks_ties_by_storage_order():
     assert full == ["f00.md", "f02.md", "f04.md", "f06.md", "f01.md", "f03.md", "f05.md"]
     for k in range(1, len(chunks) + 1):
         assert [h.chunk.source for h in store.search(query, k, ["all"])] == full[:k]
+
+
+class _GenaiError(Exception):
+    def __init__(self, code, message=""):
+        super().__init__(message or f"{code} error")
+        self.code = code
+
+
+class _FakeModels:
+    """Stands in for client.models: answers with `reply`, or raises the 400 `fails(thinking_off)` says to."""
+
+    def __init__(self, fails):
+        self.fails, self.calls = fails, []
+
+    def generate_content(self, model, contents, config):
+        thinking_off = config.thinking_config is not None
+        self.calls.append(thinking_off)
+        if self.fails(contents, thinking_off):
+            raise _GenaiError(400, "invalid argument")
+
+        class R:
+            text = "ok"
+        return R()
+
+
+def _gemini_with(fails):
+    from types import SimpleNamespace
+
+    from docbridge.llm import GeminiLLM
+    from docbridge.quota import Pacer
+
+    llm = GeminiLLM.__new__(GeminiLLM)
+    llm.pacer, llm.model, llm.spotlighting, llm._thinking_off = Pacer(1000), "m", True, True
+    llm.client = SimpleNamespace(models=_FakeModels(fails))
+    return llm
+
+
+def test_gemini_keeps_thinking_off_when_a_400_was_about_something_else():
+    # A 400 is retried once with the model's default thinking, in case the model refuses a zero budget. When
+    # the retry fails too, the 400 was about the prompt, and thinking must stay off for every later request.
+    llm = _gemini_with(lambda prompt, thinking_off: prompt == "bad")
+    with pytest.raises(_GenaiError):
+        llm._text("bad")
+    assert llm._thinking_off is True
+    assert llm._text("good") == "ok"
+    assert llm.client.models.calls == [True, False, True]
+
+
+def test_gemini_turns_thinking_on_for_good_when_the_model_refuses_a_zero_budget():
+    llm = _gemini_with(lambda prompt, thinking_off: thinking_off)
+    assert llm._text("a") == "ok"
+    assert llm._text("b") == "ok"
+    assert llm._thinking_off is False
+    assert llm.client.models.calls == [True, False, False]

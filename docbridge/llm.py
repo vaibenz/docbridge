@@ -206,8 +206,15 @@ class GeminiLLM:
             # model's default thinking; if that fails too, the error is about something else and is raised.
             if getattr(e, "code", None) == 400 and self._thinking_off:
                 self._thinking_off = False
-                resp = with_backoff(lambda: self.client.models.generate_content(model=self.model, contents=prompt,
-                                                                                config=config()))
+                try:
+                    resp = with_backoff(lambda: self.client.models.generate_content(model=self.model, contents=prompt,
+                                                                                    config=config()))
+                except Exception:
+                    # The 400 was not about thinking, so the model takes a zero budget after all. Left on, one
+                    # bad prompt switched thinking on for every later request (slower and dearer) and took
+                    # away this retry from the request that really needs it.
+                    self._thinking_off = True
+                    raise
             else:
                 raise
         return (resp.text or "").strip()
