@@ -206,6 +206,9 @@ class GeminiLLM:
             # model's default thinking; if that fails too, the error is about something else and is raised.
             if getattr(e, "code", None) == 400 and self._thinking_off:
                 self._thinking_off = False
+                # The retry is a second request, so it takes a slot of its own. Sent without one, it went out
+                # straight after the first and the pace undercounted every request that was retried.
+                self.pacer.acquire()
                 try:
                     resp = with_backoff(lambda: self.client.models.generate_content(model=self.model, contents=prompt,
                                                                                     config=config()))

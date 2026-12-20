@@ -330,3 +330,22 @@ def test_gemini_turns_thinking_on_for_good_when_the_model_refuses_a_zero_budget(
     assert llm._text("b") == "ok"
     assert llm._thinking_off is False
     assert llm.client.models.calls == [True, False, False]
+
+
+def test_gemini_books_a_pacer_slot_for_the_retry_of_a_400():
+    # The retry with thinking on is a second request to the same quota, so the pacer must count it: a pace of
+    # 2 a minute leaves room for no third request after a retried one until the minute has passed.
+    from docbridge.quota import Pacer
+
+    now, waits = [0.0], []
+
+    def sleep(s):
+        waits.append(s)
+        now[0] += s
+
+    llm = _gemini_with(lambda prompt, thinking_off: thinking_off)
+    llm.pacer = Pacer(2, clock=lambda: now[0], sleep=sleep)
+    llm._text("a")
+    assert waits == []
+    llm._text("b")
+    assert waits and sum(waits) >= 60
