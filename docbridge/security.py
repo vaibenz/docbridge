@@ -75,7 +75,9 @@ def injection_score(text: str) -> Screening:
 
 # A label or alt text: CommonMark lets it hold a backslash escaped bracket ("[a\]b]"), and a pattern that
 # stopped at the first "]" missed both "![x][a\]b]" and its "[a\]b]: //evil.example/x" line, so the image loaded.
-_LABEL = r"((?:\\.|[^\\\]\n])*)"
+# A label may also run onto the next line, though not past a blank one: "[a\nb]: //evil.example/x" defines
+# "a b" for "![x][a b]", and a pattern that stopped at the line break saw neither the image nor the definition.
+_LABEL = r"((?:\\.|[^\\\]\n]|\n(?![ \t]*\n))*)"
 # Reference and shortcut images, "![x][r]", "![x][]" and "![r]", which load the URL of a "[r]: ..." line.
 _MD_REF_IMAGE = re.compile(rf"!\[{_LABEL}\](?:\[{_LABEL}\])?")
 # Every tag, opening or closing, whatever its name: a list of dangerous ones always misses some
