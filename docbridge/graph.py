@@ -116,6 +116,12 @@ def build_graph(retriever: Retriever, llm: LLM, k: int = 5, max_rewrites: int = 
             answer, removed = guard_answer(answer, allowed_domains)
             if removed:
                 steps.append(f"guard:removed {len(removed)}")
+            # An answer that was nothing but an image or a link (an injected exfiltration image, say), with
+            # perhaps a citation after it, is nothing once the guard has run. It used to come back as a blank
+            # answer counted as answered, with the removed passage still cited, where the model's own empty
+            # reply already declines.
+            if not _CITATION.sub("", answer).strip():
+                answer = IDK
         cited = sorted({int(n) for group in _CITATION.findall(answer) for n in group.split(",")
                         if 0 < int(n) <= len(relevant)})
         # Citations are page or row references, and a page is often split into several chunks: an answer
