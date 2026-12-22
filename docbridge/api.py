@@ -72,8 +72,14 @@ class Service:
 
     def reload(self):
         with self.lock:
-            report = ingest_folder(self.corpus, self.embedder, self.store)
-            self.pipeline = RagPipeline(self.store, self.embedder, self.llm, allowed_domains=self.allowed_domains)
+            try:
+                report = ingest_folder(self.corpus, self.embedder, self.store)
+            finally:
+                # Rebuilt even when ingestion fails part way (a daily quota on a later embedding batch, say). The
+                # batches before it are already in the store, and the old pipeline's BM25 index still held those
+                # chunks as they were, so a file just taken away from "all" stayed searchable by everyone on the
+                # BM25 side until a reingest got all the way through.
+                self.pipeline = RagPipeline(self.store, self.embedder, self.llm, allowed_domains=self.allowed_domains)
             self.last_report = report
         if report.quarantined:
             log.warning("quarantined %d chunks as possible prompt injection: %s", len(report.quarantined),

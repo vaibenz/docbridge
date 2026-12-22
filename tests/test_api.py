@@ -288,3 +288,41 @@ def test_access_file_entries_that_differ_only_in_case_are_refused(tmp_path, bad,
 def test_example_access_file_loads():
     access = AccessMap.load(ROOT / "access.example.json")
     assert "admin" in access.groups_for("ops@harbourline.example")
+
+
+def test_a_reingest_that_fails_part_way_rebuilds_bm25_from_the_store(tmp_path, monkeypatch):
+    # The first batch of a reingest is written to the store before a later batch fails (a daily quota, say).
+    # The old pipeline's BM25 index still held that chunk with its old groups, so a file just moved from "all"
+    # to "hr" stayed retrievable by everyone through BM25 until a reingest got all the way through.
+    import docbridge.api as api
+    from docbridge.embed import HashingEmbedder
+
+    monkeypatch.setenv("DOCBRIDGE_EMBEDDER", "hashing")
+    monkeypatch.setenv("DOCBRIDGE_LLM", "offline")
+    monkeypatch.delenv("DOCBRIDGE_DATABASE_URL", raising=False)
+    (tmp_path / "bands.md").write_text("# Salary bands\nBand seven pays between nine and eleven thousand.\n\n"
+                                       "# Bonuses\nThe bonus pool is two percent of payroll.\n")
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"bands.md": {"groups": ["all"]}}))
+    service = api.Service(tmp_path, [])
+    question = "What does band seven pay?"
+    assert service.pipeline.retrieve_only(question, [])
+
+    class FailsOnSecondBatch(HashingEmbedder):
+        calls = 0
+
+        def embed_documents(self, texts):
+            FailsOnSecondBatch.calls += 1
+            if FailsOnSecondBatch.calls > 1:
+                raise RuntimeError("daily quota")
+            return super().embed_documents(texts)
+
+    service.embedder = FailsOnSecondBatch()
+    real_ingest = api.ingest_folder
+    monkeypatch.setattr(api, "ingest_folder", lambda *a, **kw: real_ingest(*a, batch_size=1, **kw))
+    manifest.write_text(json.dumps({"bands.md": {"groups": ["hr"]}}))
+    with pytest.raises(RuntimeError, match="daily quota"):
+        service.reload()
+    moved = {c.chunk_id for c in service.store.all_chunks() if c.groups == ("hr",)}
+    assert moved  # the first batch reached the store before the failure
+    assert not moved & {h.chunk.chunk_id for h in service.pipeline.retrieve_only(question, [])}
