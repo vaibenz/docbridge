@@ -142,6 +142,12 @@ def test_gemini_grades_only_a_true_verdict_as_relevant():
     assert llm.grade_many("q", list("abcdefg")) == [True, False, True, False, False, False, True]
     llm._text = lambda prompt, json_mode=False: '{"relevant": "false, true"}'
     assert llm.grade_many("q", ["a", "b"]) == [False, False]
+    # One passage answered with one verdict, as the single passage prompt asks, is read like grade() reads it.
+    for reply, verdict in [("true", True), ('"true"', True), ("false", False), ('"no"', False)]:
+        llm._text = lambda prompt, json_mode=False, reply=reply: '{"relevant": %s}' % reply
+        assert llm.grade_many("q", ["a"]) == [verdict]
+    llm._text = lambda prompt, json_mode=False: '{"relevant": true}'
+    assert llm.grade_many("q", ["a", "b"]) == [False, False]
     llm._text = lambda prompt, json_mode=False: '{"relevant": "false"}'
     assert llm.grade("q", "a") is False
     llm._text = lambda prompt, json_mode=False: '{"relevant": true}'

@@ -228,6 +228,12 @@ class GeminiLLM:
         try:
             verdicts = json.loads(self._text(GRADE_MANY_PROMPT.format(question=question, listing=listing),
                                              json_mode=True))["relevant"]
+            # Asked about a single passage, a model often answers as the one passage prompt does, with a bare
+            # {"relevant": true}. That raised a TypeError and failed closed, so the only chunk retrieved was
+            # rejected and a question with an answer was rewritten and declined. With one passage, one verdict
+            # is read as grade() reads it; with more, anything but a list still rejects them all.
+            if len(texts) == 1 and isinstance(verdicts, (bool, str)):
+                verdicts = [verdicts]
             return [_is_true(v) for v in verdicts][:len(texts)] + [False] * max(0, len(texts) - len(verdicts))
         except (json.JSONDecodeError, KeyError, TypeError):
             return [False] * len(texts)
