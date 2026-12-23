@@ -33,6 +33,14 @@ PUBLIC_GROUP = "all"
 _CITATION = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
 
 
+def _decline_key(text: str) -> str:
+    """The answer with its citations, case, spacing and wrapping quotes, asterisks and full stop left out."""
+    return " ".join(_CITATION.sub(" ", text).split()).casefold().strip("\"'*_.\u201c\u201d ")
+
+
+_IDK_KEY = _decline_key(IDK)
+
+
 class RagState(TypedDict, total=False):
     question: str
     groups: list[str]
@@ -122,6 +130,11 @@ def build_graph(retriever: Retriever, llm: LLM, k: int = 5, max_rewrites: int = 
             # reply already declines.
             if not _CITATION.sub("", answer).strip():
                 answer = IDK
+        # The prompt asks for the decline word for word, but a model often cites it ("... access to. [1]"),
+        # drops the full stop or wraps it in quotes or bold. Any of those used to count as answered, citing the
+        # passage, so /ask reported a decline as an answer and the eval scored it as a failed refusal.
+        if _decline_key(answer) == _IDK_KEY:
+            answer = IDK
         cited = sorted({int(n) for group in _CITATION.findall(answer) for n in group.split(",")
                         if 0 < int(n) <= len(relevant)})
         # Citations are page or row references, and a page is often split into several chunks: an answer

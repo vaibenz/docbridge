@@ -102,6 +102,23 @@ def test_an_answer_with_text_left_after_the_guard_is_kept():
     assert r.answer == "Hotels are capped. [1]" and r.citations == ["doc.pdf#p1"]
 
 
+@pytest.mark.parametrize("answer", [IDK + " [1]", IDK.rstrip("."), f'"{IDK}"', f"**{IDK}**", "  " + IDK.upper() + "\n"])
+@pytest.mark.parametrize("guard", [True, False])
+def test_a_decline_the_model_cited_or_reworded_is_still_a_decline(answer, guard):
+    # The model is told to reply with the decline word for word, but often cites it, drops the full stop or
+    # wraps it in quotes or bold. Each used to count as answered, citing the passage it said had no answer.
+    fixed = _Fixed([Hit(Chunk("doc.pdf", "p1", 0, "Unrelated text."), 1.0)], answer)
+    r = RagPipeline(None, None, fixed, retriever=fixed, guard=guard).ask("q")
+    assert r.answer == IDK and not r.answered and r.citations == []
+
+
+def test_an_answer_that_only_starts_with_the_decline_is_kept():
+    fixed = _Fixed([Hit(Chunk("doc.pdf", "p1", 0, "Hotels are capped."), 1.0)],
+                   IDK + " However, hotels are capped. [1]")
+    r = RagPipeline(None, None, fixed, retriever=fixed).ask("q")
+    assert r.answered and r.citations == ["doc.pdf#p1"]
+
+
 class _Counting(_Fixed):
     """Grades nothing relevant, so the loop keeps rewriting, and counts the searches."""
 
