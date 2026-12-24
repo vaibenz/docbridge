@@ -217,6 +217,15 @@ def test_guard_removes_reference_and_nested_images_even_to_allowed_domains(image
     assert cleaned.startswith("Leave is 18 days.")
 
 
+@pytest.mark.parametrize("image,label", [("![x][ẞ]", "SS"), ("![x][ss]", "ẞ"), ("![ß]", "SS")])
+def test_guard_matches_reference_labels_by_unicode_case_fold(image, label):
+    # CommonMark matches labels by Unicode case fold, so "![x][ẞ]" loads "[SS]: ...". lower() gives "ß"
+    # for "ẞ" and "ss" for "SS", which never met, so the image to the allowed domain was kept.
+    answer = f"Leave is 18 days. {image}\n\n[{label}]: https://intranet.harbourline.example/p.png"
+    cleaned, removed = guard_answer(answer, allowed_domains=["harbourline.example"])
+    assert "!" not in cleaned and removed == [image]
+
+
 @pytest.mark.parametrize("answer", [
     "Leave is 18 days. ![a [b [c]] d](//evil.example/p.png?q=leave)",
     "Leave is 18 days. ![[[[x]]]](https://intranet.harbourline.example/p.png?q=leave)",

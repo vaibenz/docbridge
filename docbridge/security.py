@@ -238,12 +238,14 @@ def guard_answer(answer: str, allowed_domains: Sequence[str] = ()) -> tuple[str,
     out = _MD_REF_DEF.sub(ref_def, out)
 
     # An image that names a definition left standing (an allowed domain) would still be loaded, and
-    # images are removed whatever their domain. Labels match case insensitively, as in CommonMark.
-    defined = {" ".join(m.group(1).split()).lower() for m in _MD_REF_DEF.finditer(out)}
+    # images are removed whatever their domain. CommonMark matches labels by Unicode case fold, which
+    # lower() is not: "![x][ẞ]" loads "[SS]: ..." in a renderer, since both fold to "ss", but lower()
+    # made them "ß" and "ss" and the image was kept.
+    defined = {" ".join(m.group(1).split()).casefold() for m in _MD_REF_DEF.finditer(out)}
 
     def ref_image(m: re.Match) -> str:
         label = m.group(2) or m.group(1)
-        if " ".join(label.split()).lower() not in defined:
+        if " ".join(label.split()).casefold() not in defined:
             return m.group(0)  # "Done![1]" with no "[1]: ..." line is text, not an image
         removed.append(m.group(0))
         return ""
