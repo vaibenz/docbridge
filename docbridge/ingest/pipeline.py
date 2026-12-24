@@ -99,7 +99,10 @@ def screen(chunks: list[Chunk]) -> tuple[list[Chunk], list[dict]]:
     Quarantined chunks are not indexed; the report lists them for a person to review."""
     keep, held = [], []
     for c in chunks:
-        verdict = injection_score(c.text)
+        # The file name is screened with the text. It reaches the model as the passage's citation
+        # ("(notes.md#s1) ..."), and whoever uploads a file names it, so an instruction written as the
+        # name of a file with a harmless body used to pass the screen and be put in front of the model.
+        verdict = injection_score(f"{c.source}\n{c.text}")
         if verdict.suspicious:
             held.append({"chunk_id": c.chunk_id, "reasons": list(verdict.reasons), "text": c.text[:200]})
         else:
