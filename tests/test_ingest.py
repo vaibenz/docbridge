@@ -295,6 +295,26 @@ def test_a_manifest_entry_in_the_wrong_case_is_refused(tmp_path):
     (tmp_path / "manifest.json").write_text(json.dumps({"notes.md": {"groups": ["hr"]}, "Old.md": {"groups": ["hr"]}}))
     assert {c.groups for c in parse_folder(tmp_path)} == {("hr",)}
 
+
+def test_a_manifest_entry_matches_a_file_name_with_its_accents_written_another_way(tmp_path):
+    # A Mac names a file "conge\u0301s.md" (e plus a combining accent), while a manifest typed in an editor
+    # says "congés.md". They look the same but never matched, so the file got no groups and HR lost it.
+    import unicodedata
+
+    import pytest
+
+    nfc, nfd = "congés.md", unicodedata.normalize("NFD", "congés.md")
+    assert nfc != nfd
+    (tmp_path / nfd).write_text("Annual leave is 18 days.", encoding="utf-8")
+    (tmp_path / "manifest.json").write_text(json.dumps({nfc: {"groups": ["hr"]}}))
+    chunks = parse_folder(tmp_path)
+    assert chunks and {c.groups for c in chunks} == {("hr",)}
+    assert {c.source for c in chunks} == {nfd}  # cited by the file's own name
+    (tmp_path / "manifest.json").write_text(json.dumps({nfc: {"groups": ["hr"]}, nfd: {"groups": ["all"]}}))
+    with pytest.raises(ValueError, match="listed twice"):
+        parse_folder(tmp_path)
+
+
 def test_ingest_is_incremental(tmp_path, embedder):
     shutil.copytree(CORPUS, tmp_path / "c")
     store = MemoryStore()

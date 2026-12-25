@@ -8,6 +8,7 @@ restrictive setting (no groups), so nothing leaks by accident.
 from __future__ import annotations
 
 import json
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -66,15 +67,27 @@ def _groups(name: str, value: object) -> tuple[str, ...]:
     return tuple(value)
 
 
+def _nfc(name: str) -> str:
+    return unicodedata.normalize("NFC", name)
+
+
 def parse_folder(folder: Path) -> list[Chunk]:
-    manifest = load_manifest(folder)
+    # Names are compared in one Unicode form. A Mac writes "é" in a file name as "e" plus a combining accent
+    # (NFD), and a copy from a Mac or a zip made on one keeps that, while a manifest typed in an editor holds
+    # the single "é" (NFC). The two look identical but never matched, so "Politique_congés.pdf" got no groups
+    # and was hidden from everyone it was shared with.
+    manifest: dict = {}
+    for name, spec in load_manifest(folder).items():
+        if _nfc(name) in manifest:
+            raise ValueError(f"manifest.json: {name!r} is listed twice, once with its accents written another way")
+        manifest[_nfc(name)] = spec
     # Hidden files are not sources: "._handbook.pdf" is the resource fork a Mac leaves when it
     # copies a folder to a share or a zip, and parsing it as a PDF would stop the whole ingest.
     paths = [p for p in sorted(folder.iterdir()) if not p.name.startswith(".") and p.is_file()]
     # Names are matched exactly, so an entry for "Employee_Handbook.pdf" gave "employee_handbook.pdf" no
     # groups and the file was hidden from everyone it was shared with. An entry that differs from an
     # unlisted file only in case is that mistake, never a file of its own, so it stops ingestion.
-    names = {p.name for p in paths}
+    names = {_nfc(p.name) for p in paths}
     unlisted = {n.casefold(): n for n in names if n not in manifest}
     for name in manifest:
         if name not in names and name.casefold() in unlisted:
@@ -82,7 +95,7 @@ def parse_folder(folder: Path) -> list[Chunk]:
                              f"{unlisted[name.casefold()]!r} (names are matched exactly, case included)")
     chunks: list[Chunk] = []
     for path in paths:
-        spec = manifest.get(path.name, {})
+        spec = manifest.get(_nfc(path.name), {})
         groups = _groups(path.name, spec.get("groups", ()))
         title = spec.get("title", "")
         if path.suffix.lower() == ".pdf":
