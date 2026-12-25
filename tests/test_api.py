@@ -120,6 +120,31 @@ def test_alg_none_and_hs256_confusion_are_refused(keys, verifier):
         verifier.verify((header + b"." + body + b"." + sig).decode())
 
 
+def test_issuer_from_env_is_matched_exactly_as_configured(keys, monkeypatch):
+    # Some providers' issuer ends in a slash (Auth0's is "https://tenant.auth0.com/"), and the token's iss
+    # carries it. from_env used to strip it, so every valid token from such a provider was refused.
+    import io
+    import urllib.request
+
+    opened = []
+
+    def urlopen(url, timeout):
+        opened.append(url)
+        return io.BytesIO(json.dumps({"jwks_uri": "https://tenant.example/jwks"}).encode())
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setenv("DOCBRIDGE_OIDC_ISSUER", "https://tenant.example/")
+    monkeypatch.setenv("DOCBRIDGE_OIDC_AUDIENCE", AUD)
+    monkeypatch.delenv("DOCBRIDGE_OIDC_JWKS_URL", raising=False)
+    monkeypatch.delenv("DOCBRIDGE_ACCESS_FILE", raising=False)
+    v = TokenVerifier.from_env()
+    assert opened == ["https://tenant.example/.well-known/openid-configuration"]  # no "//" before .well-known
+    v.key_for_token = lambda token: keys[0].public_key()
+    assert v.verify(make_token(keys[0], iss="https://tenant.example/")).subject == "user-1"
+    with pytest.raises(AuthError, match="(?i)issuer"):
+        v.verify(make_token(keys[0], iss="https://tenant.example"))
+
+
 def test_rate_limiter_refills():
     now = [0.0]
     rl = RateLimiter(rate=60, burst=2, clock=lambda: now[0])

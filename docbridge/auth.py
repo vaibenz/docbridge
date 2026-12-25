@@ -145,7 +145,10 @@ class TokenVerifier:
 
     @classmethod
     def from_env(cls) -> "TokenVerifier":
-        issuer = os.environ["DOCBRIDGE_OIDC_ISSUER"].rstrip("/")
+        # The token's iss is compared with the issuer exactly as configured, as OpenID Connect requires. It used
+        # to lose its trailing slash here, so a provider whose issuer ends in one (Auth0's is "https://tenant/")
+        # had every valid token refused as "Invalid issuer". Only the discovery URL is built without it.
+        issuer = os.environ["DOCBRIDGE_OIDC_ISSUER"].strip()
         jwks_url = os.environ.get("DOCBRIDGE_OIDC_JWKS_URL") or _discover_jwks(issuer)
         client = jwt.PyJWKClient(jwks_url, cache_keys=True, lifespan=3600)
         return cls(issuer, os.environ["DOCBRIDGE_OIDC_AUDIENCE"],
@@ -203,7 +206,7 @@ def _is_verified(value: object) -> bool:
 def _discover_jwks(issuer: str) -> str:
     import urllib.request
 
-    with urllib.request.urlopen(f"{issuer}/.well-known/openid-configuration", timeout=10) as r:
+    with urllib.request.urlopen(f"{issuer.rstrip('/')}/.well-known/openid-configuration", timeout=10) as r:
         return json.load(r)["jwks_uri"]
 
 
