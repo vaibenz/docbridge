@@ -27,6 +27,7 @@ The defences are layered, and only the first one is a guarantee:
 
 from __future__ import annotations
 
+import html
 import re
 import secrets
 from dataclasses import dataclass
@@ -165,6 +166,10 @@ def _sub_inline(text: str, repl: Callable[[str, bool, str, str], str | None]) ->
 
 
 def _allowed(url: str, domains: Iterable[str]) -> bool:
+    # A Markdown renderer decodes character references in a link destination before it becomes the href, so
+    # "javascript&colon;alert(1)%2f%2f@docs.example" is a javascript: link that runs alert(1). Read as written
+    # it had no scheme, and with "https://" put in front its host was docs.example, after the "@".
+    url = html.unescape(url)
     # Browsers read a backslash in an http(s) URL as a slash, but urlparse does not:
     # "https://evil.example\@docs.example/" is docs.example to Python and evil.example
     # to a browser. Parse it the way the browser will.

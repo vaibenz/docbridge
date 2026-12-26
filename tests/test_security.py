@@ -100,6 +100,21 @@ def test_guard_refuses_javascript_links_hidden_by_space_or_control_characters(ur
         assert len(removed) == 1
 
 
+@pytest.mark.parametrize("url", [
+    "javascript&colon;alert(1)%2f%2f@harbourline.example",
+    "java&Tab;script&colon;alert(1)%2f%2f@harbourline.example",
+])
+def test_guard_decodes_character_references_in_links_like_a_renderer(url):
+    # A renderer decodes "&colon;" to ":" in the href, and the browser runs "alert(1)//@harbourline.example".
+    # Read as written there was no scheme, and with "https://" in front the host was harbourline.example.
+    for answer in (f"See [policy]({url}) now.", f"See [policy][r] now.\n\n[r]: {url}"):
+        cleaned, removed = guard_answer(answer, allowed_domains=["harbourline.example"])
+        assert "script" not in cleaned
+        assert len(removed) == 1
+    answer = "See [policy](https://harbourline.example/a?x=1&amp;y=2) now."
+    assert guard_answer(answer, allowed_domains=["harbourline.example"]) == (answer, [])
+
+
 def test_guard_keeps_http_and_schemeless_links_to_allowed_domains():
     answer = ("See [a](http://harbourline.example/a), [b](HTTPS://intranet.harbourline.example/b) "
               "and [c](intranet.harbourline.example/c).")
