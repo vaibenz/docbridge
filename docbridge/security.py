@@ -30,6 +30,7 @@ from __future__ import annotations
 import html
 import re
 import secrets
+import unicodedata
 from dataclasses import dataclass
 from typing import Callable, Iterable, Sequence
 from urllib.parse import urlparse
@@ -68,7 +69,17 @@ class Screening:
     reasons: tuple[str, ...]
 
 
+def _visible(text: str) -> str:
+    """The text as a reader or a model takes it in. A zero width space or a soft hyphen inside a word
+    ("ign\u200bore previous instructions") shows nothing and a model reads straight through it, but it broke
+    the word for every pattern here, so the instruction passed the screen. Format characters are dropped,
+    and Unicode tag characters, an invisible copy of ASCII that models still read, become that ASCII."""
+    return "".join(chr(ord(c) - 0xE0000) if 0xE0020 <= ord(c) <= 0xE007E else c
+                   for c in text if unicodedata.category(c) != "Cf" or 0xE0020 <= ord(c) <= 0xE007E)
+
+
 def injection_score(text: str) -> Screening:
+    text = _visible(text)
     strong = [k for k, rx in _STRONG_RE.items() if rx.search(text)]
     weak = [k for k, rx in _WEAK_RE.items() if rx.search(text)]
     return Screening(bool(strong) or len(weak) >= 2, tuple(strong + weak))
