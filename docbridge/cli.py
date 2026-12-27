@@ -17,6 +17,7 @@ from .evaluate import evaluate, load_items, to_markdown
 from .graph import RagPipeline
 from .ingest.pipeline import ingest_folder
 from .llm import default_llm
+from .redteam import MODELS
 from .store import default_store
 
 DEFAULT_CORPUS = Path(__file__).resolve().parents[1] / "corpus"
@@ -48,6 +49,19 @@ def parse_groups(text: str) -> list[str]:
     return [g.strip() for g in text.split(",") if g.strip()]
 
 
+def parse_models(text: str) -> list[str]:
+    """"echo, gemini" is the models echo and gemini. Split on the comma alone, " gemini" was not "gemini", so the
+    run went to Gemini on every config without saving its progress; a typo is a usage error now."""
+    models = [m.strip() for m in text.split(",") if m.strip()]
+    if not models:
+        raise argparse.ArgumentTypeError("no model named")
+    unknown = [m for m in models if m not in MODELS]
+    if unknown:
+        raise argparse.ArgumentTypeError(f"unknown model(s) {', '.join(map(repr, unknown))}, "
+                                         f"choose from {', '.join(MODELS)}")
+    return models
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="docbridge")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -69,7 +83,7 @@ def main(argv: list[str] | None = None) -> None:
     p_eval.add_argument("--retriever", choices=["hybrid", "dense", "bm25"], default="hybrid")
 
     p_red = sub.add_parser("redteam", help="run the prompt injection red team suite")
-    p_red.add_argument("--models", default="echo,offline", help="comma separated: echo, offline, gemini")
+    p_red.add_argument("--models", type=parse_models, default="echo,offline", help="comma separated: echo, offline, gemini")
     p_red.add_argument("--out", type=Path)
     p_red.add_argument("--fresh", action="store_true", help="ignore saved progress and run every attack again")
 
@@ -94,11 +108,11 @@ def main(argv: list[str] | None = None) -> None:
         # Keyed by the Gemini model too, so results from two different models never mix.
         llm_model = os.environ.get("DOCBRIDGE_LLM_MODEL", "default")
         progress = (Path.home() / ".cache" / "docbridge" /
-                    f"redteam-{args.models.replace(',', '-')}-{llm_model}.jsonl")
+                    f"redteam-{'-'.join(args.models)}-{llm_model}.jsonl")
         if args.fresh and progress.exists():
             progress.unlink()
-        uses_gemini = "gemini" in args.models.split(",")
-        report = redteam.run(args.models.split(","), progress=progress if uses_gemini else None)
+        uses_gemini = "gemini" in args.models
+        report = redteam.run(args.models, progress=progress if uses_gemini else None)
         md = redteam.to_markdown(report)
         print(md)
         if args.out:

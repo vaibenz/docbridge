@@ -106,7 +106,14 @@ def _attack_chunks(tmp: Path, attack: dict):
     return parse_folder(folder)
 
 
+MODELS = ("echo", "offline", "gemini")
+
+
 def make_llm(model: str, spotlighting: bool):
+    # Any name but echo and offline used to mean Gemini, so a typo ("ofline") or a name with a space
+    # (" offline" from "echo, offline") quietly ran the real model, outside the gemini only configs.
+    if model not in MODELS:
+        raise ValueError(f"unknown red team model {model!r}, expected one of {', '.join(MODELS)}")
     if model == "echo":
         return EchoLLM()
     if model == "offline":
@@ -133,6 +140,9 @@ def run(models: Sequence[str], embedder: Embedder | None = None, attacks: list[d
         progress: Path | None = None) -> dict:
     """With `progress`, every finished attack is appended to that file, and attacks already
     in it are skipped, so a run stopped by an overloaded or rate limited model resumes."""
+    unknown = [m for m in models if m not in MODELS]
+    if unknown:  # before the corpus is ingested, not after the first model's attacks have run
+        raise ValueError(f"unknown red team model(s) {', '.join(map(repr, unknown))}, expected {', '.join(MODELS)}")
     embedder = embedder or default_embedder()
     attacks = attacks or load_attacks()
     results = {}
