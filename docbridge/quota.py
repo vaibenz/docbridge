@@ -73,7 +73,8 @@ def with_backoff(call: Callable[[], T], attempts: int = 12, sleep: Callable[[flo
     """Runs `call`, waiting and retrying on 429 and 5xx. A daily quota is not worth waiting for.
 
     Waits double from 2 s up to 2 minutes, so a model that is overloaded for a while
-    (503, "high demand") gets about 15 minutes to recover before the call gives up."""
+    (503, "high demand") gets about 12 minutes over the 12 attempts to recover before the
+    call gives up with the server's own error."""
     sleep = sleep or time.sleep
     delay = 2.0
     for attempt in range(attempts):

@@ -135,6 +135,24 @@ def test_backoff_stops_at_a_daily_cap_and_does_not_retry_client_errors():
     assert len(calls) == 1
 
 
+def test_backoff_gives_up_with_the_servers_own_error_after_the_last_attempt():
+    # Only waits that ended in a success were tested, so a last attempt that was retried like the others, and fell
+    # out of the loop into the "unreachable" AssertionError instead of re-raising the 503, passed every test.
+    calls, slept = [], []
+
+    def overloaded():
+        calls.append(1)
+        raise ApiError(503, "The model is overloaded. Please try again later.")
+
+    with pytest.raises(ApiError) as e:
+        with_backoff(overloaded, sleep=slept.append)
+    assert e.value.code == 503
+    assert len(calls) == 12
+    # 2 s doubling to the 2 minute cap, plus the 1 s added to each: no wait after the last attempt.
+    assert slept == [3, 5, 9, 17, 33, 65, 121, 121, 121, 121, 121]
+    assert 11 * 60 < sum(slept) < 13 * 60
+
+
 def test_cache_round_trip(tmp_path):
     cache = EmbeddingCache(tmp_path / "e.sqlite")
     k = EmbeddingCache.key("m", 3, "RETRIEVAL_QUERY", "hello")
