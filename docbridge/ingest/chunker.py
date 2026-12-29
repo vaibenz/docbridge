@@ -32,7 +32,8 @@ def _cap_sentence(sentence: str, max_words: int) -> list[str]:
 
 
 def chunk_text(text: str, max_words: int = 90, overlap_sentences: int = 1) -> list[str]:
-    """No chunk is longer than max_words plus the overlapped sentence carried over from the one before."""
+    """No chunk is longer than max_words plus the overlapped sentence carried over from the one before, and
+    none is contained whole in the next."""
     # A budget of 0 failed deep in _cap_sentence as "range() arg 3 must not be zero", and a negative overlap
     # sliced from the wrong end: -1 carried every sentence but the first, so chunks repeated most of the last one.
     if max_words < 1:
@@ -45,7 +46,11 @@ def chunk_text(text: str, max_words: int = 90, overlap_sentences: int = 1) -> li
     words = 0
     for sentence in sentences:
         n = len(sentence.split())
-        if current and words + n > max_words:
+        # A chunk of no more sentences than the overlap would be carried whole into the next one, so it is not
+        # closed but grows into that one instead. Closed, it came back as a chunk the next one contained word for
+        # word: a long sentence, or a 90 word piece of a flattened table, was indexed twice and could fill two of
+        # the top k places with the same text.
+        if current and words + n > max_words and len(current) > overlap_sentences:
             chunks.append(" ".join(current))
             current = current[-overlap_sentences:] if overlap_sentences else []
             words = sum(len(s.split()) for s in current)

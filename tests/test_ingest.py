@@ -46,6 +46,22 @@ def test_a_sentence_longer_than_the_budget_is_split():
     assert all(f"cell{i}" in words for i in range(500))  # nothing dropped
 
 
+def test_no_chunk_is_repeated_whole_in_the_next():
+    # A chunk of a single sentence used to be closed and then carried whole as the next one's overlap,
+    # so its text was indexed twice and could take two of the top k places: here the first 90 cells
+    # came back alone and again at the start of the next chunk.
+    run_on = " ".join(f"cell{i}" for i in range(200)) + ". Short end."
+    chunks = chunk_text(run_on, max_words=90, overlap_sentences=1)
+    for a, b in zip(chunks, chunks[1:]):
+        assert a not in b, (a[:40], b[:40])
+    words = {w.rstrip(".") for w in " ".join(chunks).split()}
+    assert all(f"cell{i}" in words for i in range(200))  # nothing dropped
+    # Two long sentences that do not fit in one chunk together are still read across their boundary.
+    alpha, beta = "Alpha " + " ".join(["alpha"] * 49) + ".", "Beta " + " ".join(["beta"] * 49) + "."
+    chunks = chunk_text(f"{alpha} {beta} Gamma ends here.", max_words=90, overlap_sentences=1)
+    assert chunks == [f"{alpha} {beta}", f"{beta} Gamma ends here."]
+
+
 @pytest.mark.parametrize("kw", [{"max_words": 0}, {"max_words": -5}, {"overlap_sentences": -1}])
 def test_a_budget_below_one_or_a_negative_overlap_is_refused(kw):
     with pytest.raises(ValueError):
