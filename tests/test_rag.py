@@ -152,6 +152,14 @@ def test_a_rewrite_that_repeats_the_question_declines_at_once():
     assert r.answer == IDK and fake.searches == ["q"]
 
 
+def test_a_blank_rewrite_declines_without_searching():
+    # The offline model rewrites "Is it?" to "", which used to be searched and graded like any query.
+    fake = _Counting([" \n ", "leave policy"])
+    r = RagPipeline(None, None, fake, retriever=fake, guard=False).ask("q")
+    assert r.answer == IDK and fake.searches == ["q"]
+    assert [s.split(":")[0] for s in r.steps] == ["retrieve", "grade", "rewrite", "fallback"]
+
+
 def test_distinct_rewrites_each_get_searched():
     fake = _Counting(["leave policy", "annual leave entitlement"])
     RagPipeline(None, None, fake, retriever=fake, guard=False).ask("q")

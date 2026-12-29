@@ -113,7 +113,11 @@ def build_graph(retriever: Retriever, llm: LLM, k: int = 5, max_rewrites: int = 
         # Gemini rewrites at temperature 0, so a second rewrite of the same question is usually the
         # first one again. Searching and grading a query that already found nothing finds nothing again
         # and spends a grading request, so a repeated query goes straight to the fallback.
-        return "fallback" if state["tried"][-1] in state["tried"][:-1] else "retrieve"
+        # A blank rewrite is no query at all: the offline model's for a question of nothing but stop words
+        # ("Is it?"), say. Searched, it brought back whatever chunks a blank query lands on and spent a
+        # grading request judging them against the question, so it goes straight to the fallback too.
+        last = state["tried"][-1]
+        return "fallback" if not last or last in state["tried"][:-1] else "retrieve"
 
     def generate(state: RagState) -> RagState:
         relevant = state["relevant"]
