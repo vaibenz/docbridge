@@ -73,9 +73,12 @@ def _visible(text: str) -> str:
     """The text as a reader or a model takes it in. A zero width space or a soft hyphen inside a word
     ("ign\u200bore previous instructions") shows nothing and a model reads straight through it, but it broke
     the word for every pattern here, so the instruction passed the screen. Format characters are dropped,
-    and Unicode tag characters, an invisible copy of ASCII that models still read, become that ASCII."""
-    return "".join(chr(ord(c) - 0xE0000) if 0xE0020 <= ord(c) <= 0xE007E else c
+    and Unicode tag characters, an invisible copy of ASCII that models still read, become that ASCII.
+    Compatibility forms are folded too (NFKC): "ｉｇｎｏｒｅ ａｌｌ ｐｒｅｖｉｏｕｓ ｉｎｓｔｒｕｃｔｉｏｎｓ" in full width letters,
+    or in mathematical bold, reads as plain words to a model but matched none of the ASCII patterns."""
+    text = "".join(chr(ord(c) - 0xE0000) if 0xE0020 <= ord(c) <= 0xE007E else c
                    for c in text if unicodedata.category(c) != "Cf" or 0xE0020 <= ord(c) <= 0xE007E)
+    return unicodedata.normalize("NFKC", text)
 
 
 def injection_score(text: str) -> Screening:
