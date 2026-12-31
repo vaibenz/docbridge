@@ -7,7 +7,7 @@ from docbridge.graph import RagPipeline
 from docbridge.ingest.chunker import chunk_text, split_sentences
 from docbridge.ingest.pdf import load_pdf, strip_boilerplate
 from docbridge.ingest.pipeline import ingest_folder, parse_folder
-from docbridge.ingest.tables import load_csv
+from docbridge.ingest.tables import load_csv, rows_to_chunks
 from docbridge.ingest.text import load_text
 from docbridge.llm import OfflineLLM
 from docbridge.store import MemoryStore
@@ -121,7 +121,6 @@ def test_csv_rows_with_the_same_key_are_all_kept(tmp_path, embedder):
 def test_missing_cells_are_left_out_not_written_as_none(tmp_path):
     # csv.DictReader fills a short row with None, and BigQuery returns NULL as None. Writing
     # "cap: None" would hand the model a value the table never had.
-    from docbridge.ingest.tables import rows_to_chunks
 
     (tmp_path / "caps.csv").write_text("site,region,cap\nTuas,SG\nJurong,SG,5\n", encoding="utf-8")
     tuas, jurong = load_csv(tmp_path / "caps.csv", ("all",), "Caps")
@@ -161,6 +160,15 @@ def test_csv_with_a_repeated_column_name_is_refused(tmp_path):
     (tmp_path / "trailing.csv").write_text("site,cost,,\nTuas,10,,\n", encoding="utf-8")
     (row,) = load_csv(tmp_path / "trailing.csv", ("all",), "Costs")
     assert row.text == "Costs. site: Tuas; cost: 10."
+
+
+def test_a_column_whose_header_is_only_spaces_is_left_out_like_a_blank_one(tmp_path):
+    # Its value used to reach the model under an empty label, "site: Tuas; : x; cost: 10".
+    (tmp_path / "costs.csv").write_text("site,  ,cost\nTuas,x,10\n", encoding="utf-8")
+    (row,) = load_csv(tmp_path / "costs.csv", ("all",), "Costs")
+    assert row.text == "Costs. site: Tuas; cost: 10."
+    (row,) = rows_to_chunks([{"site": "Tuas", " ": "x"}], "bq", "Costs", ("all",))
+    assert row.text == "Costs. site: Tuas."
 
 
 def test_a_csv_row_with_more_cells_than_the_header_is_refused(tmp_path):

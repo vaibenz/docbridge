@@ -22,8 +22,10 @@ def rows_to_chunks(rows: Iterable[dict], source: str, title: str, groups: tuple[
     for n, row in enumerate(rows, start=1):
         # A missing cell is None (a short CSV row, a NULL from BigQuery): leave it out rather
         # than write "None", which reads to the model as a real value.
+        # A header of only spaces is as unnamed as a blank one (load_csv already skips both when it looks for
+        # repeats): kept, its value reached the model with an empty label, "site: Tuas; : x; cost: 10".
         cells = [(k.strip(), str(v).strip()) for k, v in row.items()
-                 if k and v is not None and str(v).strip()]
+                 if k and k.strip() and v is not None and str(v).strip()]
         if not cells:
             continue
         # The key is the first column's value. When that cell is blank the first filled cell used to stand in,
