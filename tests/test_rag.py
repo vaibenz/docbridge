@@ -208,6 +208,23 @@ def test_load_items_reads_well_formed_questions(tmp_path):
     assert item.groups == ["hr"] and item.restricted and not item.answerable
 
 
+@pytest.mark.parametrize("change, message", [
+    ({"restriced": True}, "unknown key 'restriced'"),
+    ({"id": None}, "id must be a non empty string"),
+    ({"question": 42}, "question must be a non empty string"),
+    ({"question": "  "}, "question must be a non empty string"),
+    ({"restricted": "false"}, "restricted must be true or false"),
+])
+def test_load_items_names_the_line_of_a_malformed_question(tmp_path, change, message):
+    item = {"id": "q", "question": "How much leave?", "groups": ["all"], "gold": [], "expect": []}
+    item.update(change)
+    item = {k: v for k, v in item.items() if v is not None}
+    path = tmp_path / "questions.jsonl"
+    path.write_text(json.dumps(item) + "\n")
+    with pytest.raises(ValueError, match=rf"questions.jsonl:1: {message}"):
+        load_items(path)
+
+
 @pytest.mark.parametrize("text", ["", "\n\n  \n"])
 def test_load_items_refuses_a_file_with_no_questions(tmp_path, text):
     # evaluate() of no questions used to fail with a bare StatisticsError from the latency median.

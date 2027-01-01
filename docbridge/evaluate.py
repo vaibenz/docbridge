@@ -71,6 +71,17 @@ def _item(raw: object, where: str) -> EvalItem:
         value = raw.get(key)
         if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
             raise ValueError(f"{where}: {key} must be a list of strings, got {value!r}")
+    # EvalItem(**raw) raised a bare TypeError for a missing id or an unknown key (a misspelt "restriced",
+    # say) that named neither the file nor the line, and took any value for the rest: a question of 42
+    # failed deep inside the retriever, and "restricted": "false" was a non empty string, so true.
+    unknown = sorted(set(raw) - set(EvalItem.__dataclass_fields__))
+    if unknown:
+        raise ValueError(f"{where}: unknown key {', '.join(map(repr, unknown))}")
+    for key in ("id", "question"):
+        if not isinstance(raw.get(key), str) or not raw[key].strip():
+            raise ValueError(f"{where}: {key} must be a non empty string, got {raw.get(key)!r}")
+    if not isinstance(raw.get("restricted", False), bool):
+        raise ValueError(f"{where}: restricted must be true or false, got {raw['restricted']!r}")
     return EvalItem(**raw)
 
 
