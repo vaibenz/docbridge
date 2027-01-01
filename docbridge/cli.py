@@ -118,8 +118,9 @@ def main(argv: list[str] | None = None) -> None:
         if args.out:
             args.out.write_text(md)
     elif args.cmd == "eval":
+        items = load_items(args.questions)  # a bad question file fails before the corpus is ingested
         pipeline = build_pipeline(args.corpus, k=args.k, mode=args.retriever)
-        report = evaluate(pipeline, load_items(args.questions))
+        report = evaluate(pipeline, items)
         print(json.dumps(report["summary"], indent=2))
         if args.out:
             args.out.write_text(to_markdown(report, args.k))

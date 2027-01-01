@@ -53,6 +53,10 @@ def load_items(path: str | Path) -> list[EvalItem]:
     for n, line in enumerate(Path(path).read_text().splitlines(), start=1):
         if line.strip():
             items.append(_item(json.loads(line), f"{path}:{n}"))
+    # With no questions there is nothing to score: evaluate() used to get as far as the latency median of
+    # no results and fail with a bare StatisticsError, after the eval command had already ingested the corpus.
+    if not items:
+        raise ValueError(f"{path}: no questions")
     return items
 
 

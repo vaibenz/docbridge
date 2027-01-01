@@ -208,6 +208,25 @@ def test_load_items_reads_well_formed_questions(tmp_path):
     assert item.groups == ["hr"] and item.restricted and not item.answerable
 
 
+@pytest.mark.parametrize("text", ["", "\n\n  \n"])
+def test_load_items_refuses_a_file_with_no_questions(tmp_path, text):
+    # evaluate() of no questions used to fail with a bare StatisticsError from the latency median.
+    path = tmp_path / "questions.jsonl"
+    path.write_text(text)
+    with pytest.raises(ValueError, match="questions.jsonl: no questions"):
+        load_items(path)
+
+
+def test_cli_eval_refuses_an_empty_question_file_before_ingesting(tmp_path, monkeypatch):
+    from docbridge import cli
+
+    path = tmp_path / "questions.jsonl"
+    path.write_text("\n")
+    monkeypatch.setattr(cli, "build_pipeline", lambda *a, **kw: pytest.fail("ingested before reading the questions"))
+    with pytest.raises(ValueError, match="no questions"):
+        cli.main(["eval", str(path)])
+
+
 def test_eval_harness_thresholds(pipeline):
     report = evaluate(pipeline, load_items(ROOT / "eval" / "questions.jsonl"))
     s = report["summary"]
