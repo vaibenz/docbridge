@@ -120,6 +120,22 @@ def test_alg_none_and_hs256_confusion_are_refused(keys, verifier):
         verifier.verify((header + b"." + body + b"." + sig).decode())
 
 
+def test_an_algorithm_that_does_not_fit_the_key_is_a_401_not_a_500(keys, verifier, client):
+    # The provider's keys are RSA, but the header names ES256 (an accepted algorithm) and a kid that
+    # finds one of them. No signing key is needed: the signature is junk, and PyJWT used to fail
+    # preparing the RSA key for ES256 with a TypeError before it ever checked it.
+    now = int(time.time())
+    claims = {"iss": ISS, "aud": AUD, "sub": "x", "iat": now, "exp": now + 60}
+    for alg in ("ES256", "ES384"):
+        header = jwt.utils.base64url_encode(json.dumps({"alg": alg, "typ": "JWT", "kid": "k1"}).encode())
+        body = jwt.utils.base64url_encode(json.dumps(claims).encode())
+        token = (header + b"." + body + b"." + jwt.utils.base64url_encode(b"\x01" * 64)).decode()
+        with pytest.raises(AuthError, match="does not match the signing key"):
+            verifier.verify(token)
+        r = TestClient(client.app, raise_server_exceptions=False).get("/me", headers={"Authorization": f"Bearer {token}"})
+        assert r.status_code == 401 and "invalid token" in r.json()["detail"]
+
+
 def test_issuer_from_env_is_matched_exactly_as_configured(keys, monkeypatch):
     # Some providers' issuer ends in a slash (Auth0's is "https://tenant.auth0.com/"), and the token's iss
     # carries it. from_env used to strip it, so every valid token from such a provider was refused.

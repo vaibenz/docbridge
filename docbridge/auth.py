@@ -164,11 +164,20 @@ class TokenVerifier:
         if header.get("alg") not in ASYMMETRIC:
             raise AuthError(f"algorithm {header.get('alg')!r} is not accepted")
         try:
-            claims = jwt.decode(token, self.key_for_token(token), algorithms=ASYMMETRIC, audience=self.audience,
+            key = self.key_for_token(token)
+        except jwt.PyJWTError as e:
+            raise AuthError(str(e)) from e
+        try:
+            claims = jwt.decode(token, key, algorithms=ASYMMETRIC, audience=self.audience,
                                 issuer=self.issuer, leeway=self.leeway,
                                 options={"require": ["exp", "iat", "iss", "aud", "sub"]})
         except jwt.PyJWTError as e:
             raise AuthError(str(e)) from e
+        except (TypeError, ValueError) as e:
+            # The header picks the algorithm and the kid picks the key, so anyone can pair ES256 with an RSA key
+            # from the provider's JWKS. PyJWT then fails preparing the key with a TypeError ("Expecting a
+            # PEM-formatted key") before it looks at the signature: a 500 for a token nobody had to sign.
+            raise AuthError(f"algorithm {header.get('alg')!r} does not match the signing key") from e
         # PyJWT checks that sub is a string, but "" or "  " passes: every such token would share one rate
         # limit bucket and one audit identity, so a subject that names nobody is refused.
         if not claims["sub"].strip():
